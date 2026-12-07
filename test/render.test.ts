@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { decodeTile, type MvtLayer } from '../src/mvt'
 import { MBTiles } from '../src/mbtiles'
-import { planFromTiles, type ChartPlan } from '../src/shared/grid'
+import { planFromBlocks, planFromTiles, type Block, type ChartPlan } from '../src/shared/grid'
 import { oceanRings, inOcean } from '../src/render/geometry'
 import { TileRenderer } from '../src/render/renderer'
 import { PAD_PX, TILE_PX } from '../src/render/constants'
@@ -125,4 +126,41 @@ test('same seed renders identical bytes; another seed changes the seeded art', (
   other.close()
   assert.ok(!b.equals(one()))
   assert.equal(readFileSync(FIXTURE).length > 0, true)
+})
+
+test('compass roses are placed at detail zooms, wholly inside the rendered tiles', () => {
+  // Source tiles that are absent are open sea, so an empty source is all ocean.
+  const dir = mkdtempSync(join(tmpdir(), 'pirate-test-'))
+  const sourceFile = join(dir, 'source.mbtiles')
+  new MBTiles(sourceFile).close()
+  const blocks: Block[] = [] // 8 x 8 blocks of mid-Atlantic, at snapZoom
+  for (let y = 800; y < 808; y++) for (let x = 600; x < 608; x++) blocks.push([x, y])
+  const plan = planFromBlocks(blocks, 12, 13)
+  const r = new TileRenderer({ sourceFile, blocks, minzoom: 12, maxzoom: 13, seed: 7 })
+  const W = TILE_PX + 2 * PAD_PX
+  const C = 62 // the rose's clearance
+  try {
+    for (const zp of plan.zooms) {
+      const spots = new Set<string>()
+      for (const [tx, ty] of zp.render) {
+        for (const [wx, wy] of r.compassSpots(zp.z, tx * TILE_PX - PAD_PX, ty * TILE_PX - PAD_PX, W)) {
+          for (const [x, y] of [[wx - C, wy - C], [wx + C, wy - C], [wx - C, wy + C], [wx + C, wy + C]])
+            assert.ok(zp.render.has(Math.floor(x / TILE_PX), Math.floor(y / TILE_PX)), `z${zp.z} rose at ${wx},${wy} is cut off`)
+          spots.add(`${wx},${wy}`)
+        }
+      }
+      assert.ok(spots.size > 0, `no compass rose at z${zp.z}`)
+      // ...and the tile under one is drawn with it: open sea has no dark ink.
+      const [wx, wy] = [...spots][0].split(',').map(Number)
+      const tx = Math.floor(wx / TILE_PX), ty = Math.floor(wy / TILE_PX)
+      const px = pixels(r, zp.z, tx, ty)
+      const cx = wx - (tx * TILE_PX - PAD_PX), cy = wy - (ty * TILE_PX - PAD_PX)
+      let ink = 0
+      for (let y = cy - 30; y <= cy + 30; y++) for (let x = cx - 30; x <= cx + 30; x++) if (px[(Math.round(y) * W + Math.round(x)) * 4] < 110) ink++
+      assert.ok(ink > 100, `z${zp.z}: only ${ink} ink pixels where a rose should be`)
+    }
+  } finally {
+    r.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
