@@ -610,6 +610,53 @@ Tests: chart matching (by id, by name, not-yet-drawn sets excluded, host
 order kept), the on/off changes and state, the manifest, and the tap / hold /
 nothing boundaries.
 
+### 12.6 Pirate compass (Plotter Extensions)
+
+While Pirate Mode is on, a pirate compass rose sits in the bottom-left corner
+of the chart and turns with it, so its N always points north (Joel suggested a
+compass drawn by the plugin as a map overlay, 2026-12-06). The host's own north
+arrow stays as it is; the Plotter Extensions API cannot replace it.
+
+- **How.** An image overlay, `pirate-compass` (band `aboveResources`), drawn
+  by its own background runtime, `web/compass.html`. Manifest capabilities
+  `background.iframe`, `overlays.image` and `overlays.animated` are optional:
+  a host without them still gets the widget.
+- **Where.** The host asks for a north-up image of the box around the view
+  and turns it with the map. The runtime works out the screen's size from
+  that box (taking off the host's padding, `HOST_PAD`: 10 % a side or the 5°
+  corner swing, as Freeboard-SK pads), finds where the screen's bottom-left
+  corner falls in the image, and draws the rose there north-up, `insetX` /
+  `insetY` CSS px in from the corner (`COMPASS` in `src/shared/compass.ts`).
+  Near 45° the box can't tell width from height, so the last clear aspect is
+  used. The rose is always drawn whole, inside the image.
+- **When.** Only while Pirate Mode is on (the topmost pirate chart shown) and
+  the **Pirate compass** setting (`pirateCompass`, default on, Configuration
+  page) is on; otherwise frames are empty. The runtime follows `chart.**`
+  events and re-reads the setting every 10 s, and sends a change as a live
+  frame for the latest request.
+- **The pirate.** Above the rose, a pirate (a skull with an eye patch in a
+  tricorn, over a cutlass) stays upright on screen whatever the map's
+  rotation: it is drawn turned back by the request's rotation, centred above
+  the rose with its cutlass just over the rope, 1.6 × the rose's radius wide
+  (`piratePosition`, `pirateSize`). Between new images (turns under the
+  host's 5° threshold) it can lean by up to that much.
+- **Look.** Two painted pictures: `assets/compass-rose.webp` (384 px square,
+  north up, centred on the dial; `ROSE_ART` gives the rope ring's radius), a
+  watercolour 16-point rose in a knotted rope ring with the skull and
+  crossbones at its heart; and `assets/compass-pirate.webp` (`PIRATE_ART`).
+  Both are drawn with a soft shadow; the rose once per pixel ratio, then
+  copied into each frame. Without the pictures the frames stay empty.
+- **Known limits.** While the map is panned, zoomed or turned, the host moves
+  the last image with it, so the rose slides off its corner and snaps back
+  when the view settles and a new image arrives. In head-up, turns under the
+  host's 5° threshold move it a little along an arc. Vessels and AIS targets
+  are drawn above overlays and can cover it.
+
+Tests: the screen size read back from a request built as Freeboard-SK builds
+it, at any clear angle and (with the aspect) near 45°; the rose on its screen
+corner at any rotation; never off the image; the pirate straight above it
+and upright at any rotation; the pictures' sizes; the setting; the manifest.
+
 ## 13. Non-goals (v1)
 
 - Placement from Signal K waypoints. **Planned v2:** templates

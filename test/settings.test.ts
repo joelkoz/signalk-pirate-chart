@@ -7,26 +7,28 @@ const OFF = { enabled: false, scale: 50, aliases: [] }
 const ON = { enabled: true, scale: 50, aliases: [] }
 
 test('saved options fall back to defaults, one entry per catalog id', () => {
-  const defaults = { useFantasySymbols: false, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
+  const defaults = { useFantasySymbols: false, pirateCompass: true, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
   assert.deepEqual(settingsFrom(undefined, IDS), defaults, 'every symbol on, the master switch off')
   assert.deepEqual(settingsFrom({ renderWorkers: -2, symbols: [] }, IDS), defaults)
   assert.deepEqual(settingsFrom({ useFantasySymbols: false, renderWorkers: 2.5, symbols: { kraken: { enabled: 'yes', scale: 101 } } }, IDS), defaults)
   assert.deepEqual(
     settingsFrom({ useFantasySymbols: true, renderWorkers: 3, symbols: { kraken: { enabled: false, scale: 80, aliases: [] }, gone: { enabled: true, scale: 50, aliases: [] } } }, IDS),
-    { useFantasySymbols: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
+    { useFantasySymbols: true, pirateCompass: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
     'a symbol the saved settings do not name yet (a new one) starts on'
   )
 })
 
 test('a partial update changes only what it names', () => {
-  const cur: PluginSettings = { useFantasySymbols: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
+  const cur: PluginSettings = { useFantasySymbols: true, pirateCompass: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
   assert.deepEqual(mergeSettings(cur, { symbols: { 'route-end': { enabled: true } } }), {
     useFantasySymbols: true,
+    pirateCompass: true,
     renderWorkers: 2,
     symbols: { 'route-end': { enabled: true, scale: 50, aliases: [] }, kraken: { enabled: true, scale: 70, aliases: [] } }
   })
   assert.deepEqual(mergeSettings(cur, { symbols: { kraken: { scale: 0 } }, renderWorkers: 0, extra: 'ignored' }), {
     useFantasySymbols: true,
+    pirateCompass: true,
     renderWorkers: 0,
     symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 0, aliases: [] } }
   })
@@ -97,4 +99,15 @@ test('aliases are saved per symbol, replace the list, and belong to one symbol o
     ['fsk:real-port'],
     'saved junk is dropped on load'
   )
+})
+
+test('the pirate compass is on unless saved off, and can be switched alone', () => {
+  assert.equal(settingsFrom({}, IDS).pirateCompass, true)
+  assert.equal(settingsFrom({ pirateCompass: 'no' }, IDS).pirateCompass, true)
+  const off = settingsFrom({ pirateCompass: false }, IDS)
+  assert.equal(off.pirateCompass, false)
+  const on = mergeSettings(off, { pirateCompass: true }) as PluginSettings
+  assert.equal(on.pirateCompass, true)
+  assert.deepEqual({ ...on, pirateCompass: false }, off, 'nothing else changed')
+  assert.equal(typeof mergeSettings(off, { pirateCompass: 'on' }), 'string')
 })

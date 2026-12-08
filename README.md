@@ -55,6 +55,12 @@ a tap to see the symbols change. Press and hold the widget (or right-click
 it) to move or remove it; that never switches Pirate Mode. Changing the symbols needs an administrator
 sign-in; other users' taps switch only the chart.
 
+While Pirate Mode is on, a pirate compass rose sits in the bottom-left corner
+of the chart and turns with it in head-up mode, with a pirate standing
+upright on top. It slides a little while you
+pan or zoom and settles back once the chart stops. Turn it off with **Pirate
+compass** on the Configuration page.
+
 ## Fantasy symbols (optional)
 
 Pirate Charts can also make Freeboard-SK's markers piratey. They are off until

@@ -26,10 +26,12 @@ src/
   source/openfreemap.ts  the downloader; enforces the source's terms
   render/             renderer: geometry, noise, sprites, labels, fonts, worker pool
   symbols/            fantasy symbols: catalog (groups, fixed UUIDs) + Symbols API provider
-  plotterext.ts       Plotter Extensions manifest (the Pirate Mode widget)
+  plotterext.ts       Plotter Extensions manifest (the Pirate Mode widget, the pirate compass overlay)
   shared/pirate-mode.ts  Pirate Mode rules: which host charts are ours, on/off changes
-web/                  web app (plain TS + Leaflet, built by Vite); pirate-mode.html is the widget page
-assets/               app icon, bundled OFL fonts, symbols/*.svg
+  shared/compass.ts   pirate compass geometry: screen size and rose position from an overlay request
+web/                  web app (plain TS + Leaflet, built by Vite); pirate-mode.html is the widget page,
+                      compass.html the compass overlay's background runtime
+assets/               app icon, bundled OFL fonts, symbols/*.svg, compass-rose.webp + compass-pirate.webp (pirate compass art)
 test/                 node --test suites; test/fixtures holds real OpenMapTiles data
 tools/                dev tools: make-fixture.ts, preview.ts (render a mosaic), symbol-sheet.ts
 public/, plugin/      build output (gitignored)
