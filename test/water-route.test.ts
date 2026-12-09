@@ -82,3 +82,20 @@ test('answers which points are open water', () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a clearance box past the world edge is not inside the chart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pirate-test-'))
+  const file = join(dir, 'source.mbtiles')
+  new MBTiles(file).close()
+  // (4096, 800) is off the eastern edge, but keyed like (0, 801): it must not count as drawn.
+  const blocks: Block[] = [[4095, 800], [0, 801]]
+  const probe = new WaterProbe(file, { blocks, minzoom: 12, maxzoom: 12 })
+  try {
+    const lat = tileYToLat(800.5, 12)
+    assert.equal(probe.isOpen(12, [tileXToLon(4095.5, 12), lat], 10), true)
+    assert.equal(probe.isOpen(12, [tileXToLon(4096, 12) - 1e-6, lat], 10), false)
+  } finally {
+    probe.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

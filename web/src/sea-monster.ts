@@ -135,9 +135,11 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
 async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
   if (!context) return undefined
   const { charts, sets } = await context.pirate()
+  // Only sets the water check answers for: a name is not unique, and a set re-rendering keeps hasChart.
+  const ready = sets.filter((s) => s.hasChart && s.state === 'ready')
   for (const entry of charts) {
     if (!entry.visible) continue
-    const cs = chartSetOf(entry, sets)
+    const cs = chartSetOf(entry, ready)
     if (cs && boundsOverlap(cs.bounds, req.bounds)) return cs
   }
   return undefined

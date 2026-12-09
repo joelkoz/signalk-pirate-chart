@@ -8,7 +8,7 @@ import { MBTiles } from './mbtiles'
 import { decodeTile } from './mvt'
 import { coastInBox, fullOceanRing, inOcean, oceanRings, type Ring } from './render/geometry'
 import { TILE_PX } from './render/constants'
-import { latToTileY, lonToTileX, planFromBlocks, type ChartPlan, type TileSet } from './shared/grid'
+import { latToTileY, lonToTileX, planFromBlocks, tilesAt, type ChartPlan, type TileSet } from './shared/grid'
 import { parsePoints, WATER_MAX_RADIUS, WATER_MAX_TILES, waterTiles, type Pt } from './shared/sea-monster'
 import type { ChartSet } from './shared/types'
 
@@ -60,6 +60,9 @@ export class WaterProbe {
 }
 
 function allIn(set: TileSet, x0: number, y0: number, x1: number, y1: number): boolean {
+  // Off the world's edge is not the chart: TileSet keys a tile past it as one on the next row.
+  const n = tilesAt(set.z)
+  if (x0 < 0 || y0 < 0 || Math.floor(x1 / TILE_PX) >= n || Math.floor(y1 / TILE_PX) >= n) return false
   for (let ty = Math.floor(y0 / TILE_PX); ty <= Math.floor(y1 / TILE_PX); ty++)
     for (let tx = Math.floor(x0 / TILE_PX); tx <= Math.floor(x1 / TILE_PX); tx++) if (!set.has(tx, ty)) return false
   return true

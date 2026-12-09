@@ -247,10 +247,28 @@ export function randomPath(rand: Rand, width: number, height: number): Path | nu
     const b: Pt = [a[0] + Math.cos(h) * len, a[1] + Math.sin(h) * len]
     if (b[0] < m || b[0] > width - m || b[1] < m || b[1] > height - m) continue
     const bend = (rand() < 0.5 ? -1 : 1) * (0.2 + 0.25 * rand()) * len
-    const c: Pt = [(a[0] + b[0]) / 2 - Math.sin(h) * bend, (a[1] + b[1]) / 2 + Math.cos(h) * bend]
-    return [a, c, b]
+    // Bend to the side drawn, or else the other: the whole curve, not only its ends, keeps the margin.
+    for (const side of [1, -1]) {
+      const c: Pt = [(a[0] + b[0]) / 2 - Math.sin(h) * bend * side, (a[1] + b[1]) / 2 + Math.cos(h) * bend * side]
+      const [x0, y0, x1, y1] = curveBox([a, c, b])
+      if (x0 >= m && x1 <= width - m && y0 >= m && y1 <= height - m) return [a, c, b]
+    }
   }
   return null
+}
+
+/** The box [x0, y0, x1, y1] around a quadratic curve: its ends and, per axis, its turning point. */
+export function curveBox([a, c, b]: Path): [number, number, number, number] {
+  const range = (i: 0 | 1): [number, number] => {
+    const vs = [a[i], b[i]]
+    const d = a[i] - 2 * c[i] + b[i]
+    const t = d === 0 ? -1 : (a[i] - c[i]) / d
+    if (t > 0 && t < 1) vs.push((1 - t) ** 2 * a[i] + 2 * (1 - t) * t * c[i] + t * t * b[i])
+    return [Math.min(...vs), Math.max(...vs)]
+  }
+  const [x0, x1] = range(0)
+  const [y0, y1] = range(1)
+  return [x0, y0, x1, y1]
 }
 
 const ease = (x: number): number => x * x * (3 - 2 * x)
@@ -442,7 +460,8 @@ export const formatPoints = (pts: Pt[]): string => pts.map(([lon, lat]) => `${wr
 
 /** The points of a water check, or null when the string is not a valid list. */
 export function parsePoints(s: string): Pt[] | null {
-  const pts = s.split(';').map((p) => p.split(',').map(Number))
+  // Every coordinate written out: Number('') is 0, so '12,' would read as 12,0.
+  const pts = s.split(';').map((p) => p.split(',').map((v) => (v.trim() ? Number(v) : NaN)))
   if (!pts.length || pts.length > WATER_MAX_POINTS) return null
   if (pts.some((p) => p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 85.06)) return null
   return pts as Pt[]

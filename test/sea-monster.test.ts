@@ -199,7 +199,11 @@ test('random paths bend, keep their length and stay inside the view with a margi
     const [a, , b] = path
     const len = Math.hypot(b[0] - a[0], b[1] - a[1])
     assert.ok(len >= MONSTER.minPathPx - 1e-6 && len <= MONSTER.maxPathPx + 1e-6, `length ${len}`)
-    for (const [x, y] of [a, b]) assert.ok(x >= MONSTER.marginPx && x <= w - MONSTER.marginPx && y >= MONSTER.marginPx && y <= h - MONSTER.marginPx)
+    // The whole curve keeps the margin, not only its ends.
+    for (let s = 0; s <= 1; s += 0.05) {
+      const [x, y] = pointAt(path, s)
+      assert.ok(x >= MONSTER.marginPx - 1e-6 && x <= w - MONSTER.marginPx + 1e-6 && y >= MONSTER.marginPx - 1e-6 && y <= h - MONSTER.marginPx + 1e-6, `${x},${y}`)
+    }
     // The middle of the curve is off the straight line: it bends.
     const [mx, my] = pointAt(path, 0.5)
     const off = Math.abs((b[0] - a[0]) * (a[1] - my) - (a[0] - mx) * (b[1] - a[1])) / len
@@ -214,7 +218,10 @@ test('random paths bend, keep their length and stay inside the view with a margi
     const path = randomPath(rand, 280, 600)
     if (!path) continue
     found++
-    for (const [x, y] of [path[0], path[2]]) assert.ok(x >= MONSTER.marginPx && x <= 280 - MONSTER.marginPx && y >= MONSTER.marginPx && y <= 600 - MONSTER.marginPx)
+    for (let s = 0; s <= 1; s += 0.05) {
+      const [x, y] = pointAt(path, s)
+      assert.ok(x >= MONSTER.marginPx - 1e-6 && x <= 280 - MONSTER.marginPx + 1e-6 && y >= MONSTER.marginPx - 1e-6 && y <= 600 - MONSTER.marginPx + 1e-6, `${x},${y}`)
+    }
   }
   assert.ok(found >= 40, `${found} of 50 tries on 280×600 found a path`)
   const pts = samplePath(randomPath(rand, w, h)!)
@@ -301,7 +308,8 @@ test('the water check takes the chart zoom nearest the view, and the clearance a
 test('water check points round-trip, and bad lists are refused', () => {
   const pts: Pt[] = [[-81.36, 24.67], [5.3, 53.2]]
   assert.deepEqual(parsePoints(formatPoints(pts)), pts)
-  for (const bad of ['', '1', '1,2,3', 'a,b', '200,1', '1,89', Array(WATER_MAX_POINTS + 1).fill('1,1').join(';')]) assert.equal(parsePoints(bad), null, bad)
+  assert.deepEqual(parsePoints('12,0;0,0'), [[12, 0], [0, 0]])
+  for (const bad of ['', '1', '1,2,3', 'a,b', '12,', ',12', ' ,1', '1,2;3,', '200,1', '1,89', Array(WATER_MAX_POINTS + 1).fill('1,1').join(';')]) assert.equal(parsePoints(bad), null, bad)
 })
 
 test('an empty source is open sea inside the chart, and nothing outside it', () => {
