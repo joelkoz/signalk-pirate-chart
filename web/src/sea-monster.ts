@@ -20,6 +20,7 @@ import { chartSetOf } from '../../src/shared/pirate-mode'
 import {
   LivePacer,
   MONSTER,
+  boundsOverlap,
   cssToLonLat,
   facingOf,
   formatPoints,
@@ -131,13 +132,10 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
 async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
   if (!context) return undefined
   const { charts, sets } = await context.pirate()
-  const [w, s, e, n] = req.bounds
   for (const entry of charts) {
     if (!entry.visible) continue
     const cs = chartSetOf(entry, sets)
-    if (!cs) continue
-    const [west, south, east, north] = cs.bounds
-    if (west < e && east > w && south < n && north > s) return cs
+    if (cs && boundsOverlap(cs.bounds, req.bounds)) return cs
   }
   return undefined
 }

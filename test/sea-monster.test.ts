@@ -19,6 +19,9 @@ import {
   facingOf,
   POSE_CUT,
   cssToLonLat,
+  boundsOverlap,
+  wrapLon,
+  lonLatToMerc,
   formatPoints,
   lonLatToCss,
   nextDelayMs,
@@ -387,4 +390,32 @@ test('a host gliding after the vessel 90% of the time sees a few dozen refused f
   assert.ok(refused <= 40, `refused ${refused}`)
   // ...and it still gets the frames the still moments allow.
   assert.ok(taken >= 9, `taken ${taken}`)
+})
+
+test('across the antimeridian: points wrap for the server, the path stays continuous, and it draws in the image', () => {
+  assert.equal(wrapLon(181), -179)
+  assert.equal(wrapLon(-181), 179)
+  assert.equal(wrapLon(45), 45)
+  // A request centred on 179.9°, its padded extent running past 180°.
+  const [cx, cy] = lonLatToMerc([179.9, -17])
+  const half = 2000 * 1024
+  const box = { extent: [cx - half, cy - half, cx + half, cy + half] as [number, number, number, number], resolution: 2000, pixelRatio: 1 }
+  const east = cssToLonLat(box, [1100, 1024]) // about 1.4° east of the centre
+  assert.ok(east[0] > 180, 'continuous past 180')
+  // The server is sent it wrapped, and takes it.
+  const sent = parsePoints(formatPoints([east]))!
+  assert.ok(sent[0][0] > -180 && sent[0][0] < -178, String(sent[0][0]))
+  // A point at -179.95° is drawn just east of the centre, not a world away.
+  const [x] = lonLatToCss(box, [-179.95, -17])
+  assert.ok(x > 1024 && x < 2048, `x ${x}`)
+})
+
+test('chart and view boxes overlap also when one crosses the antimeridian', () => {
+  const view: [number, number, number, number] = [178, -18, -178, -16] // west > east
+  assert.ok(boundsOverlap([179, -17.5, 180, -16.5], view))
+  assert.ok(boundsOverlap([-180, -17.5, -179, -16.5], view))
+  assert.ok(!boundsOverlap([10, -17.5, 20, -16.5], view))
+  assert.ok(!boundsOverlap([179, 10, 180, 11], view))
+  assert.ok(boundsOverlap([-80.5, 25, -80, 26], [-81, 24, -79, 27]))
+  assert.ok(boundsOverlap([170, -20, -170, -10], view))
 })

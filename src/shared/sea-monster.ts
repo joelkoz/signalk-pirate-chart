@@ -327,9 +327,29 @@ export interface ImageBox {
   pixelRatio: number
 }
 
-/** CSS px of the overlay image → lon/lat. */
+/** Earth's circumference in EPSG:3857 metres: one copy of the world. */
+const WORLD_M = 2 * Math.PI * R
+
+/** A longitude in -180..180. The host's padded image can run past ±180. */
+export const wrapLon = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180
+
+/**
+ * CSS px of the overlay image → lon/lat. Near the antimeridian the longitude
+ * can pass ±180, which keeps a path continuous (sampled the short way);
+ * `formatPoints` wraps it for the server.
+ */
 export const cssToLonLat = (box: ImageBox, [x, y]: Pt): Pt =>
   mercToLonLat([box.extent[0] + x * box.pixelRatio * box.resolution, box.extent[3] - y * box.pixelRatio * box.resolution])
+
+/**
+ * Whether two `[west, south, east, north]` boxes overlap. Either may cross
+ * the antimeridian, as `west > east` (how the host reports such a view).
+ */
+export function boundsOverlap(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  if (a[1] >= b[3] || b[1] >= a[3]) return false
+  const spans = ([w, , e]: [number, number, number, number]): Pt[] => (w <= e ? [[w, e]] : [[w, 180], [-180, e]])
+  return spans(a).some(([w1, e1]) => spans(b).some(([w2, e2]) => w1 < e2 && w2 < e1))
+}
 
 /**
  * A point on screen (CSS px from the top-left of a screen `w` × `h`) → CSS px
@@ -345,9 +365,14 @@ export function screenToImage(v: ImageBox & { rotation: number }, screen: { w: n
   return [(v.extent[2] - v.extent[0]) / css / 2 + c * dx + s * dy, (v.extent[3] - v.extent[1]) / css / 2 - s * dx + c * dy]
 }
 
-/** Lon/lat → CSS px of the overlay image. */
+/**
+ * Lon/lat → CSS px of the overlay image, in the copy of the world the image
+ * shows: across the antimeridian a point at -179° lies just east of an
+ * image centred at 179°.
+ */
 export function lonLatToCss(box: ImageBox, p: Pt): Pt {
-  const [mx, my] = lonLatToMerc(p)
+  let [mx, my] = lonLatToMerc(p)
+  mx += WORLD_M * Math.round(((box.extent[0] + box.extent[2]) / 2 - mx) / WORLD_M)
   return [(mx - box.extent[0]) / box.resolution / box.pixelRatio, (box.extent[3] - my) / box.resolution / box.pixelRatio]
 }
 
@@ -397,8 +422,8 @@ export function waterQuery(viewZoom: number, minzoom: number, maxzoom: number): 
   return r > WATER_MAX_RADIUS ? null : { z, r }
 }
 
-/** `lon,lat;lon,lat;…`, as the water check takes its points. */
-export const formatPoints = (pts: Pt[]): string => pts.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join(';')
+/** `lon,lat;lon,lat;…`, as the water check takes its points, longitudes wrapped into -180..180. */
+export const formatPoints = (pts: Pt[]): string => pts.map(([lon, lat]) => `${wrapLon(lon).toFixed(6)},${lat.toFixed(6)}`).join(';')
 
 /** The points of a water check, or null when the string is not a valid list. */
 export function parsePoints(s: string): Pt[] | null {

@@ -766,6 +766,11 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   beyond the screen and, on a rotated map, is the north-up box around it, so
   the path is picked on the screen (its size read back from the request with
   the compass's `screenSize`) and turned into the image (`screenToImage`).
+  Across the antimeridian the host's padded image runs past ±180°: the path
+  keeps its longitudes continuous (so it is sampled the short way), the
+  water check is sent them wrapped into -180..180, the monster is drawn in
+  the image's copy of the world, and a chart or view box that crosses 180°
+  (`west > east`) still counts as overlapping (`boundsOverlap`).
   Six candidate paths are tried per surfacing
   with **one** water check for all their points (7 per path); the first path
   that is open water all along is used, and with none it skips this turn.
@@ -826,6 +831,8 @@ padding and turning its image as Freeboard-SK does shows it, at any rotation;
 every monster has a diving pose, which takes over while still up and never
 overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
 keep their length and margin and bend, also on a narrow portrait screen; px ↔ lon/lat through a request box;
+across the antimeridian (points wrapped for the server, drawn in the image,
+boxes that cross 180° overlap);
 the check zoom and clearance; the points format; the water route (404
 before the chart is finished or without source tiles, 400 for a bad zoom,
 clearance or point list and above the tile cap, all without opening the
