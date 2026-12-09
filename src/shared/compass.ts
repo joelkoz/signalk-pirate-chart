@@ -128,6 +128,24 @@ export function panMargin(screen: Size, rotation: number): Size {
   return { w: px * c + py * s, h: px * s + py * c }
 }
 
+/**
+ * How much further in the rose sits on a rotated map, in screen CSS px. The
+ * host asks for a new image only once the rotation has moved more than 5°,
+ * and `map.view` carries no rotation, so until then the image turns with the
+ * map and the rose swings about the screen's centre: by its distance from the
+ * centre times sin 5°. Whatever of that swing the rose's own inset does not
+ * already cover moves it in, so it stays whole on screen.
+ */
+export function turnInset(screen: Size, r: number = COMPASS.radius): Size {
+  const s = Math.sin(HOST_PAD.swingRad)
+  const dx = screen.w / 2 - COMPASS.insetX
+  const dy = screen.h / 2 - COMPASS.insetY
+  // Room the rose already has to the left and bottom edges.
+  const roomX = COMPASS.insetX - r
+  const roomY = COMPASS.insetY - r
+  return { w: Math.max(0, Math.abs(dy) * s - roomX), h: Math.max(0, Math.abs(dx) * s - roomY) }
+}
+
 /** Where the view is now, when that is not where the image was asked for. */
 export interface RoseOptions {
   /**
@@ -164,7 +182,11 @@ export function rosePosition(v: CompassView, screen: Size, r: number = COMPASS.r
     sx = (dx - WORLD_WIDTH * Math.round(dx / WORLD_WIDTH)) / css
     sy = -(opts.center[1] - (v.extent[1] + v.extent[3]) / 2) / css
   }
-  const margin = opts.panMargin ? panMargin(screen, v.rotation) : { w: 0, h: 0 }
+  // The pan margin already covers a turn's swing; without it, a rotated map
+  // (head-up) can turn under the host's threshold with no new image.
+  let margin: Size = { w: 0, h: 0 }
+  if (opts.panMargin) margin = panMargin(screen, v.rotation)
+  else if (v.rotation !== 0) margin = turnInset(screen, r)
   // Screen offset from the centre, y up (map convention).
   const dx = -screen.w / 2 + COMPASS.insetX + margin.w
   const dy = -(screen.h / 2 - COMPASS.insetY - margin.h)

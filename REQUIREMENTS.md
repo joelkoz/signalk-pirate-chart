@@ -640,14 +640,34 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   time the view settles, and sends a live frame for the latest request with
   the rose drawn at the screen's corner for the view's new centre
   (`rosePosition`'s `center`). A move under 2 px sends nothing; a live frame
-  the host throttles is tried once more 250 ms later. On a host without
+  the host throttles is tried once more 250 ms later, and only once: the host
+  refuses live frames while the view moves (most of the time while it
+  glides after the vessel), and the next `map.view` brings a frame anyway.
+  A frame that fails to draw or send is logged and does not stop later ones.
+  On a client too slow to draw a frame within the host's still moment
+  between glides, follow frames can all be refused; the rose then rides
+  with the chart (up to the pan margin) until the next request.
+  On a host without
   `map`, the rose sits further in by the host's pan margin (`panMargin`), so a
-  pan inside it cannot carry the rose off screen.
+  pan inside it cannot carry the rose off screen. Every Freeboard-SK with
+  image overlays (3.4+) emits `map.view` (3.1+), so `map` is taken to mean
+  the event comes.
+- **Turning.** On a rotated map (head-up) the host asks for a new image only
+  once the rotation has moved more than 5°, and `map.view` carries no
+  rotation; until then the rose swings about the screen's centre by its
+  distance from the centre × sin 5°. On a rotated map the rose sits further
+  in by whatever of that swing its inset does not already cover
+  (`turnInset`), so it stays whole on screen. North-up it sits exactly on its
+  corner. (The pan-margin fallback already covers the swing.)
 - **When, and what it costs.** Only while Pirate Mode is on (the topmost
   pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
   default on, Configuration page) is on. The overlay is declared hidden; the
   runtime shows it (`overlays.setVisibility`) when it becomes wanted and hides
-  it when it no longer is, after one empty live frame. Hidden, the host asks
+  it when it no longer is, after one empty live frame. It reads the host's
+  visibility for the overlay at start-up (`overlays.list`) and follows
+  `overlay.state`, and calls `setVisibility` only when that differs, since
+  each call is a config save on the host: a client that loads with Pirate
+  Mode off and the overlay already hidden saves nothing. Hidden, the host asks
   for no frames and the overlay takes none of the host's active-overlay
   slots; requests that still arrive while it is not wanted go unanswered.
   The runtime acts only on a change, so a user who hides the layer by hand
@@ -675,15 +695,17 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   with the map, so the rose slides and snaps back once the view settles. In
   head-up, a turn under the host's 5° threshold earns no new request and
   `map.view` carries no rotation, so until the next request the rose can sit
-  a little along an arc from its corner and lean by up to that much; the
-  rotation padding keeps it on screen. Vessels and AIS targets are drawn
+  a little along an arc from its corner and lean by up to that much;
+  `turnInset` keeps it whole on screen. Vessels and AIS targets are drawn
   above overlays and can cover it.
 
 Tests: the screen size read back from a request built as Freeboard-SK builds
 it, at any clear angle and (with the aspect) near 45°; the rose on its screen
 corner at any rotation; on the corner of a view that moved inside the
 host's margin, at any rotation and across the antimeridian; with the pan
-margin, still on screen after a margin-sized pan; never off the image; the
+margin, still on screen after a margin-sized pan; on a rotated map, still
+whole on screen after a 5° turn either way, at common screen sizes; north-up
+exactly on its corner; never off the image; the
 pirate straight above it and upright at any rotation; `mercator`; the
 pictures' sizes; the setting; the manifest. The test's fake host hard-codes
 Freeboard-SK's padding (10 %, 5°) rather than reading `HOST_PAD`, so a change

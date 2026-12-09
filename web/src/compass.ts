@@ -35,8 +35,14 @@ let request: OverlayRequestEvent | undefined
 let center: [number, number] | undefined
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
-/** Should the rose show; undefined until the first check, which always sets the overlay's visibility. */
+/** Should the rose show; undefined until the first check. */
 let wanted: boolean | undefined
+/**
+ * The overlay's visibility as the host has it (`overlay.list`, then
+ * `overlay.state`); undefined when unknown. The overlay is shown or hidden
+ * only when this differs, since every change is a config save on the host.
+ */
+let hostVisible: boolean | undefined
 /** The host reports where the view settles (`map.view`); without it the rose sits in by the pan margin. */
 let followsView = false
 /** Screen width / height, from the last request that showed it clearly. */
@@ -99,23 +105,30 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
  * otherwise the request goes unanswered), or a live frame for the latest
  * request (empty while not wanted).
  */
-function send(client: ExtensionClient, answering?: OverlayRequestEvent): void {
+function send(client: ExtensionClient, answering?: OverlayRequestEvent, retrying = false): void {
+  // Never rejects: a failure here must not stop every later send.
   sending = sending.then(async () => {
     const req = answering ?? request
     if (!req || !shown || (answering && !wanted)) return
-    const image = frame(req)
+    let image: ImageBitmap | undefined
     try {
+      image = frame(req)
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
+      image = undefined
       if (r.accepted || answering) return
-      // Throttled: the host takes a live frame only so often, so try once more shortly.
-      if (r.reason === 'overlays.throttled') {
+      // Throttled: the host takes a live frame only so often, and none while
+      // the view moves. Try once more shortly; if the view was moving, the
+      // `map.view` it sends on settling brings another frame anyway, so a
+      // second refusal is left at that (no redrawing every few hundred ms
+      // through a long glide).
+      if (r.reason === 'overlays.throttled' && !retrying) {
         clearTimeout(retry)
-        retry = setTimeout(() => send(client), RETRY_MS)
+        retry = setTimeout(() => send(client, undefined, true), RETRY_MS)
       } else {
         console.debug(`compass: live frame not taken (${r.reason ?? 'refused'})`)
       }
     } catch (e) {
-      image.close()
+      image?.close()
       console.warn('compass: frame not taken', e)
     }
   })
@@ -161,8 +174,10 @@ async function setWanted(client: ExtensionClient, next: boolean): Promise<void> 
   // nothing is left behind should the host not hide the overlay.
   send(client)
   await sending
+  if (hostVisible === next) return
   try {
     await client.overlays.setVisibility([OVERLAY], next)
+    hostVisible = next
   } catch (e) {
     // Not applied: forget the state, so the next check tries again.
     wanted = undefined
@@ -205,6 +220,8 @@ function follow(client: ExtensionClient, view: MapViewEvent): void {
 async function main(): Promise<void> {
   const client = await connectExtension()
   if (!client.hasCapability('overlays.image')) return
+  // Every Freeboard-SK with image overlays (3.4+) also emits `map.view` (3.1+),
+  // so `map` is taken to mean the event comes.
   followsView = client.hasCapability('map')
   await client.subscribe(['overlay.request'], (_name, params) => {
     const req = params as OverlayRequestEvent
@@ -218,9 +235,19 @@ async function main(): Promise<void> {
   await client.subscribe(['overlay.state'], (_name, params) => {
     const st = params as OverlayStateEvent
     if (st.overlayId !== OVERLAY) return
+    hostVisible = st.visible
     shown = st.visible && !st.suspended
     if (!shown) canvas = undefined
   })
+  try {
+    const own = (await client.overlays.list()).find((o) => o.id === OVERLAY)
+    if (own) {
+      hostVisible = own.visible
+      shown ||= own.visible && !own.suspended
+    }
+  } catch (e) {
+    console.debug('compass: overlay state not read', e)
+  }
   if (followsView) await client.subscribe(['map.view'], (_name, params) => follow(client, params as MapViewEvent))
   // Pirate Mode is a chart's visibility. The timer catches the setting being
   // switched on the Configuration page, with no reload.
