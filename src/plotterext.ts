@@ -4,8 +4,7 @@
 import { MONSTER } from './shared/sea-monster'
 
 export const WIDGET_URL = '/signalk-pirate-chart/pirate-mode.html'
-export const MONSTER_RUNTIME_URL = '/signalk-pirate-chart/sea-monster.html'
-export const COMPASS_RUNTIME_URL = '/signalk-pirate-chart/compass.html'
+export const OVERLAYS_RUNTIME_URL = '/signalk-pirate-chart/overlays.html'
 
 export function plotterManifest(version: string): Record<string, unknown> {
   return {
@@ -18,16 +17,15 @@ export function plotterManifest(version: string): Record<string, unknown> {
     // map: the map.view event lets the compass follow the view between frame requests.
     optional: ['display', 'background.iframe', 'overlays.image', 'overlays.animated', 'map'],
     widgets: [{ id: 'pirate-mode', title: 'Pirate Mode', type: 'iframe', url: WIDGET_URL, size: '1x1' }],
-    background: [
-      { id: 'sea-monster', title: 'Sea monster', type: 'iframe', url: MONSTER_RUNTIME_URL },
-      { id: 'pirate-compass', title: 'Pirate compass', type: 'iframe', url: COMPASS_RUNTIME_URL }
-    ],
+    // One runtime draws both overlays: a client loads one hidden page, and
+    // each overlay's code only once it is wanted.
+    background: [{ id: 'pirate-overlays', title: 'Pirate overlays', type: 'iframe', url: OVERLAYS_RUNTIME_URL }],
     overlays: [
       {
         id: 'sea-monster',
         title: 'Sea monster',
         type: 'image',
-        runtime: 'sea-monster',
+        runtime: 'pirate-overlays',
         band: 'aboveCharts',
         // Hidden until Pirate Mode is on, as the compass: with Pirate Mode off
         // the host asks for no frames and it keeps neither an active nor the
@@ -40,7 +38,7 @@ export function plotterManifest(version: string): Record<string, unknown> {
         id: 'pirate-compass',
         title: 'Pirate compass',
         type: 'image',
-        runtime: 'pirate-compass',
+        runtime: 'pirate-overlays',
         // Above routes and waypoints, so they do not cover the rose.
         band: 'aboveResources',
         // Hidden until Pirate Mode is on: the runtime shows and hides it, so

@@ -1,5 +1,5 @@
-// The sea monster overlay's background runtime (Plotter Extensions image
-// overlay). Every 30 to 90 seconds, while a pirate chart is shown, a sea
+// The sea monster overlay's drawing, run by the plugin's overlay runtime
+// (web/src/overlays.ts, a Plotter Extensions background runtime). Every 30 to 90 seconds, while a pirate chart is shown, a sea
 // serpent, a kraken, a whale or a shark surfaces in its open water, swims a
 // short curved path and sinks again. The host asks for frames with
 // overlay.request; between surfacings the runtime answers with an empty image,
@@ -7,13 +7,14 @@
 //
 // While it is not wanted (Pirate Mode off, or the setting off) the overlay is
 // hidden: the host asks for no frames, and it takes neither one of the host's
-// active-overlay slots nor its one animated slot. A look's pictures load the
-// first time it surfaces.
+// active-overlay slots nor its one animated slot; this module is not even
+// loaded until it is first wanted, and its surfacing timer runs only while it
+// is. A look's pictures load the first time it surfaces.
 //
 // The image is north-up and the host turns it with the map. The path is picked
 // on screen, so it stays on screen at any rotation, and the monster is drawn
 // turned back by the rotation, so it swims upright.
-import { connectExtension, type ExtensionClient, type OverlayRequestEvent, type OverlayStateEvent } from 'signalk-plotterext-bus/extension'
+import type { ExtensionClient, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
 import { clearAspect, screenSize } from '../../src/shared/compass'
 import { chartSetOf } from '../../src/shared/pirate-mode'
 import {
@@ -37,9 +38,9 @@ import {
   type Path
 } from '../../src/shared/sea-monster'
 import type { ChartSet } from '../../src/shared/types'
-import { checkWater, getSettings } from './api'
+import { checkWater } from './api'
 import { drawMonster, loadMonsterImages } from './monster-art'
-import { overlaySwitch, pirateChartReader, watchPirateMode, type OverlaySwitch, type PirateCharts } from './overlay-switch'
+import type { OverlayRuntime, RuntimeContext } from './overlay-switch'
 
 const OVERLAY = 'sea-monster'
 
@@ -58,9 +59,8 @@ const images = new Map<string, ImageBitmap>()
 let request: OverlayRequestEvent | undefined
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
-/** Shows the overlay while the monster is wanted. */
-let sw: OverlaySwitch | undefined
-let pirate: (() => Promise<PirateCharts>) | undefined
+/** Whether the monster is wanted, and the page's pirate-chart reader. */
+let context: RuntimeContext | undefined
 let liveMs: number = MONSTER.liveIntervalMs
 /** Screen width / height, from the last request that showed it clearly. */
 let aspect = 16 / 10
@@ -68,7 +68,7 @@ let surfacing: Surfacing | undefined
 let canvas: OffscreenCanvas | undefined
 let sending: Promise<void> = Promise.resolve()
 
-const active = (): boolean => shown && sw?.wanted === true
+const active = (): boolean => shown && context?.wanted() === true
 
 /** The current frame: the surfacing at this moment, or nothing. */
 function frame(req: OverlayRequestEvent): ImageBitmap {
@@ -103,7 +103,7 @@ type Sent = 'accepted' | 'throttled' | 'refused' | 'skipped'
 function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise<Sent> {
   const result = sending.then(async (): Promise<Sent> => {
     const req = answering ?? request
-    if (!req || !shown || (answering && !sw?.wanted)) return 'skipped'
+    if (!req || !shown || (answering && !context?.wanted())) return 'skipped'
     const image = frame(req)
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
@@ -120,8 +120,8 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
 
 /** The topmost shown pirate chart that overlaps the view. */
 async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
-  if (!pirate) return undefined
-  const { charts, sets } = await pirate()
+  if (!context) return undefined
+  const { charts, sets } = await context.pirate()
   const [w, s, e, n] = req.bounds
   for (const entry of charts) {
     if (!entry.visible) continue
@@ -231,8 +231,12 @@ async function animate(client: ExtensionClient): Promise<void> {
   }
 }
 
+/** The next surfacing's timer; runs only while the monster is wanted. */
+let timer: ReturnType<typeof setTimeout> | undefined
+
 function schedule(client: ExtensionClient): void {
-  setTimeout(() => {
+  clearTimeout(timer)
+  timer = setTimeout(() => {
     void (async () => {
       const req = request
       if (req && active() && !surfacing) {
@@ -245,50 +249,41 @@ function schedule(client: ExtensionClient): void {
           surfacing = undefined
         }
       }
-      schedule(client)
+      if (context?.wanted()) schedule(client)
     })()
   }, nextDelayMs(Math.random))
 }
 
-async function main(): Promise<void> {
-  const client = await connectExtension()
-  if (!client.hasCapability('overlays.image')) return
-  await client.subscribe(['overlay.request'], (_name, params) => {
-    const req = params as OverlayRequestEvent
-    if (req.overlayId !== OVERLAY) return
-    request = req
-    // The host asks only while it shows the overlay.
-    shown = true
-    if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
-    void send(client, req)
-  })
-  await client.subscribe(['overlay.state'], (_name, params) => {
-    const st = params as OverlayStateEvent
-    if (st.overlayId !== OVERLAY) return
-    shown = st.visible && !st.suspended
-    if (st.liveInterval) liveMs = Math.max(st.liveInterval, MONSTER.liveIntervalMs)
-    if (!shown) {
-      // Hidden or suspended: stop, and give back the canvas memory.
-      surfacing = undefined
-      canvas = undefined
-    }
-  })
-  const reader = pirateChartReader(client)
-  pirate = reader
-  sw = overlaySwitch(client, {
-    overlayId: OVERLAY,
-    label: 'sea-monster',
-    // The setting is read only while Pirate Mode is on.
-    shouldShow: async () => (await reader()).on && (await getSettings()).seaMonster,
+export function createMonster(client: ExtensionClient, rt: RuntimeContext): OverlayRuntime {
+  context = rt
+  return {
     changed: async (wanted) => {
-      if (wanted) return
-      // Stop a surfacing, and leave the water empty should the host not hide the overlay.
+      if (wanted) {
+        schedule(client)
+        return
+      }
+      // Stop: no timer, no surfacing, and the water left empty should the
+      // host not hide the overlay.
+      clearTimeout(timer)
+      timer = undefined
       surfacing = undefined
       await send(client)
+    },
+    onRequest: (req) => {
+      request = req
+      // The host asks only while it shows the overlay.
+      shown = true
+      if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
+      void send(client, req)
+    },
+    onState: (st) => {
+      shown = st.visible && !st.suspended
+      if (st.liveInterval) liveMs = Math.max(st.liveInterval, MONSTER.liveIntervalMs)
+      if (!shown) {
+        // Hidden or suspended: stop, and give back the canvas memory.
+        surfacing = undefined
+        canvas = undefined
+      }
     }
-  })
-  await watchPirateMode(client, sw)
-  schedule(client)
+  }
 }
-
-void main().catch((e) => console.warn('sea-monster: not started', e))

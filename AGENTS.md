@@ -32,7 +32,7 @@ src/
   shared/pirate-mode.ts  Pirate Mode rules: which host charts are ours, on/off changes
   shared/compass.ts   pirate compass geometry: screen size and rose position from an overlay request
 web/                  web app (plain TS + Leaflet, built by Vite); pirate-mode.html is the widget page,
-                      sea-monster.html and compass.html the overlays' background runtimes
+                      overlays.html the one background runtime of the compass and sea monster overlays
 assets/               app icon, bundled OFL fonts, symbols/*.svg, monsters/*.webp (sea monster art),
                       compass-rose.webp + compass-pirate.webp (pirate compass art)
 test/                 node --test suites; test/fixtures holds real OpenMapTiles data

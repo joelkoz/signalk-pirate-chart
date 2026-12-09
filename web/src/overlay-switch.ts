@@ -1,18 +1,38 @@
-// Showing and hiding one of the plugin's own Plotter Extensions overlays (the
-// pirate compass, the sea monster) by whether it is wanted: Pirate Mode is on
-// and its setting allows it. Hidden, the host asks for no frames and the
-// overlay takes none of the host's active (or animated) overlay slots.
+// Showing and hiding the plugin's own Plotter Extensions overlays (the pirate
+// compass, the sea monster) by whether each is wanted: Pirate Mode is on and
+// its setting allows it. Hidden, the host asks for no frames and the overlay
+// takes none of the host's active (or animated) overlay slots.
 //
-// The host saves `overlays.setVisibility` as the layer's on/off choice, so the
+// The host saves `overlays.setVisibility` as the layer's on/off choice, so a
 // switch acts only when "wanted" changes: a user who hides the layer by hand
 // keeps it hidden until the next change.
-import type { ExtensionClient } from 'signalk-plotterext-bus/extension'
+import type { ExtensionClient, MapViewEvent, OverlayRequestEvent, OverlayStateEvent } from 'signalk-plotterext-bus/extension'
 import { isPirateModeOn, pirateCharts, type ChartEntry } from '../../src/shared/pirate-mode'
 import type { ChartSet } from '../../src/shared/types'
 import { listChartSets } from './api'
 
-/** How often the runtimes re-read whether they are wanted (Pirate Mode; the setting while it is on). */
-export const RECHECK_MS = 10_000
+/** One overlay's drawing, loaded the first time the overlay is wanted. */
+export interface OverlayRuntime {
+  /** Get what it needs to draw (its pictures); false keeps it hidden and tries again next check. */
+  prepare?: () => Promise<boolean>
+  /** Wanted changed, before the host is told: e.g. send one empty frame, so nothing is left behind. */
+  changed: (wanted: boolean) => Promise<void>
+  onRequest: (req: OverlayRequestEvent) => void
+  onState: (st: OverlayStateEvent) => void
+  onView?: (view: MapViewEvent) => void
+}
+
+/** What a runtime is given when it is created. */
+export interface RuntimeContext {
+  /** Is its overlay wanted now. */
+  wanted: () => boolean
+  /** The host reports where the view settles (`map.view`). */
+  followsView: boolean
+  /** The host's pirate charts, read through the page's one cache. */
+  pirate: () => Promise<PirateCharts>
+}
+
+export type RuntimeFactory = (client: ExtensionClient, ctx: RuntimeContext) => OverlayRuntime
 
 export interface PirateCharts {
   /** The host's charts that are pirate charts, in the host's order. */
@@ -42,59 +62,35 @@ export function pirateChartReader(client: ExtensionClient): () => Promise<Pirate
   }
 }
 
-export interface OverlaySwitchOptions {
-  overlayId: string
-  /** Log prefix. */
-  label: string
-  /** Is the overlay wanted now. */
-  shouldShow: () => Promise<boolean>
-  /** Before showing: get what it needs (its pictures); false keeps it hidden and tries again next check. */
-  prepare?: () => Promise<boolean>
-  /** Wanted changed, before the host is told: e.g. send one empty frame, so nothing is left behind. */
-  changed?: (wanted: boolean) => Promise<void>
-}
-
 export interface OverlaySwitch {
-  /** Whether the overlay is wanted; undefined until the first check, which always sets the host's visibility. */
+  /** Whether the overlay is wanted; undefined until the first `set`, which always sets the host's visibility. */
   readonly wanted: boolean | undefined
-  /** Check again; a call during a check runs it once more afterwards, so the last event of a tap is not missed. */
-  recheck: () => Promise<void>
+  /** The runtime, once the overlay has been wanted. */
+  readonly runtime: OverlayRuntime | undefined
+  set: (next: boolean) => Promise<void>
 }
 
-export function overlaySwitch(client: ExtensionClient, opts: OverlaySwitchOptions): OverlaySwitch {
+/**
+ * The switch for one overlay. Its runtime's code is imported only the first
+ * time the overlay is wanted, so a switched-off feature costs no download.
+ */
+export function overlaySwitch(
+  client: ExtensionClient,
+  overlayId: string,
+  label: string,
+  load: () => Promise<RuntimeFactory>,
+  shared: Omit<RuntimeContext, 'wanted'>
+): OverlaySwitch {
   let wanted: boolean | undefined
-  let checking = false
-  let dirty = false
+  let runtime: OverlayRuntime | undefined
 
-  async function set(next: boolean): Promise<void> {
-    if (next && opts.prepare && !(await opts.prepare())) next = false
-    if (next === wanted) return
-    wanted = next
-    await opts.changed?.(next)
+  async function ready(): Promise<boolean> {
     try {
-      await client.overlays.setVisibility([opts.overlayId], next)
+      runtime ??= (await load())(client, { ...shared, wanted: () => wanted === true })
+      return runtime.prepare ? await runtime.prepare() : true
     } catch (e) {
-      // Not applied: forget the state, so the next check tries again.
-      wanted = undefined
-      console.warn(`${opts.label}: could not show or hide the overlay`, e)
-    }
-  }
-
-  async function recheck(): Promise<void> {
-    if (checking) {
-      dirty = true
-      return
-    }
-    checking = true
-    try {
-      do {
-        dirty = false
-        await set(await opts.shouldShow())
-      } while (dirty)
-    } catch (e) {
-      console.warn(`${opts.label}: could not check Pirate Mode`, e)
-    } finally {
-      checking = false
+      console.warn(`${label}: not loaded`, e)
+      return false
     }
   }
 
@@ -102,16 +98,21 @@ export function overlaySwitch(client: ExtensionClient, opts: OverlaySwitchOption
     get wanted() {
       return wanted
     },
-    recheck
+    get runtime() {
+      return runtime
+    },
+    async set(next) {
+      if (next && !(await ready())) next = false
+      if (next === wanted) return
+      wanted = next
+      await runtime?.changed(next)
+      try {
+        await client.overlays.setVisibility([overlayId], next)
+      } catch (e) {
+        // Not applied: forget the state, so the next check tries again.
+        wanted = undefined
+        console.warn(`${label}: could not show or hide the overlay`, e)
+      }
+    }
   }
-}
-
-/**
- * Follow Pirate Mode: the host's chart events, and a timer that catches a
- * setting switched on the Configuration page, with no reload.
- */
-export async function watchPirateMode(client: ExtensionClient, sw: OverlaySwitch): Promise<void> {
-  await client.subscribe(['chart.visibility', 'chart.order'], () => void sw.recheck())
-  setInterval(() => void sw.recheck(), RECHECK_MS)
-  await sw.recheck()
 }

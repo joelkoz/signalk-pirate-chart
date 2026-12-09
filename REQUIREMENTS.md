@@ -369,7 +369,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
-| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s, so no reload is needed |
+| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -626,7 +626,7 @@ compass drawn by the plugin as a map overlay, 2026-12-06). The host's own north
 arrow stays as it is; the Plotter Extensions API cannot replace it.
 
 - **How.** An image overlay, `pirate-compass` (band `aboveResources`), drawn
-  by its own background runtime, `web/compass.html`. Manifest capabilities
+  by the plugin's one overlay runtime (§12.8). Manifest capabilities
   `background.iframe`, `overlays.image` and `map` are optional: a host
   without the first two still gets the widget; without `map` the rose sits
   further in (see *Following the view*).
@@ -665,24 +665,9 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   corner. (The pan-margin fallback already covers the swing.)
 - **When, and what it costs.** Only while Pirate Mode is on (the topmost
   pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
-  default on, Configuration page) is on. The overlay is declared hidden; the
-  runtime shows it (`overlays.setVisibility`) when it becomes wanted and hides
-  it when it no longer is, after one empty live frame. It reads the host's
-  visibility for the overlay at start-up (`overlays.list`) and follows
-  `overlay.state`, and calls `setVisibility` only when that differs, since
-  each call is a config save on the host: a client that loads with Pirate
-  Mode off and the overlay already hidden saves nothing. Hidden, the host asks
-  for no frames and the overlay takes none of the host's active-overlay
-  slots; requests that still arrive while it is not wanted go unanswered.
-  The runtime acts only on a change, so a user who hides the layer by hand
-  while Pirate Mode is on keeps it hidden until the next change; the setting
-  is the real off switch. The pictures load the first time it is wanted. The
-  runtime follows `chart.visibility` / `chart.order` events and checks every
-  10 s: the host's own chart list each time, the plugin's chart sets only when
-  the host's chart ids change, and the setting only while Pirate Mode is on.
-  A check asked for while one runs runs once more after it, so the last
-  event of a Pirate Mode tap is not missed. The background runtime itself
-  still loads in every client of a host that runs background iframes.
+  default on, Configuration page) is on; otherwise its layer is hidden and
+  costs nothing (§12.8). Before it hides, one empty live frame is sent. The
+  pictures and the compass's code load the first time it is wanted.
 - **The pirate.** Above the rose, a pirate (a skull with an eye patch in a
   tricorn, over a cutlass) stays upright on screen whatever the map's
   rotation: it is drawn turned back by the request's rotation, centred above
@@ -721,8 +706,7 @@ Now and then a sea monster surfaces in the open water of a shown pirate chart,
 picked at random each time: a sea serpent, a kraken (with a rum bottle or a
 tricorn), a whale (spout and Jolly Roger) or a shark (eyepatch and earring).
 It is an animated **image overlay** (`overlays.image`, `overlays.animated`)
-drawn by a **background runtime** (`background.iframe`),
-`web/sea-monster.html`, served at `/signalk-pirate-chart/sea-monster.html`.
+drawn by the plugin's one overlay runtime (`background.iframe`, §12.8).
 These capabilities are `optional` in the manifest: a host without them still
 gets the Pirate Mode widget, just no monster. The rules and the art catalog
 live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
@@ -764,21 +748,13 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
 
 - **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
   on and the `seaMonster` setting (§10, a switch on the Configuration page)
-  is on, and the host shows the overlay (visible, not suspended). As the
-  compass's, the overlay is declared hidden and the runtime shows it
-  (`overlays.setVisibility`) when it becomes wanted and hides it when it no
-  longer is, stopping a surfacing and sending one empty live frame first;
-  the shared logic is `web/src/overlay-switch.ts`. Hidden, the host asks for
-  no frames, and the overlay takes neither one of its active-overlay slots
-  nor its single animated slot (Freeboard-SK animates one overlay at a
-  time); requests that still arrive while it is not wanted go unanswered. It
-  acts only on a change, so a layer hidden by hand while Pirate Mode is on
-  stays hidden until the next change. It follows `chart.visibility` /
-  `chart.order` and checks every 10 s: the host's chart list each time, the
-  plugin's chart sets only when the host's chart ids change, the setting only
-  while Pirate Mode is on (if it can't be read, e.g. not signed in, the
-  monster stays hidden). A look's pictures load the first time it surfaces,
-  not at start-up; if they can't be loaded it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
+  is on, and the host shows the overlay (visible, not suspended); otherwise
+  its layer is hidden and costs nothing (§12.8). Hidden it also gives up the
+  host's single animated slot (Freeboard-SK animates one overlay at a time).
+  Turning off stops a surfacing and sends one empty live frame. The
+  monster's code loads the first time it is wanted, its surfacing timer runs
+  only while it is wanted, and a look's pictures load the first time that
+  look surfaces; if they can't be loaded it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
   along its path, and sinks and fades out (last 20%). A ripple ring spreads
   as it surfaces and as it sinks, centred under the visible body of the
   pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
@@ -839,6 +815,44 @@ the check zoom and clearance; the points format; the water check on an
 all-ocean source (open inside, closed near the edge, outside and at another
 zoom) and on the real fixture (both open water and land); the manifest
 (declared hidden).
+
+### 12.8 The overlays' runtime, and what it costs when off
+
+The compass and the sea monster are drawn by **one** background runtime,
+`web/overlays.html` (`web/src/overlays.ts`), served at
+`/signalk-pirate-chart/overlays.html`: the manifest's one `background` entry,
+`pirate-overlays`, which both overlays name as their `runtime`. A client loads
+one hidden page (about 16 KB of script) however many of them are on. Rule:
+**a switched-off overlay costs the user next to nothing.**
+
+- **Hidden while not wanted.** Each overlay is declared `visible: false`. The
+  runtime shows it (`overlays.setVisibility`) when it becomes wanted (Pirate
+  Mode on and its setting on) and hides it when it no longer is
+  (`web/src/overlay-switch.ts`). Hidden, the host asks for no frames and the
+  overlay takes none of its active-overlay slots; a request that still
+  arrives for an overlay that is not wanted goes unanswered. It acts only on
+  a change, so a user who hides a layer by hand while Pirate Mode is on keeps
+  it hidden until the next change; the setting is the real off switch. If
+  the host refuses, the next check tries again.
+- **Loaded when first wanted.** An overlay's code (a separate chunk) and its
+  pictures load the first time it is wanted; one that is never switched on
+  is never downloaded.
+- **One check for both.** On `chart.visibility` / `chart.order` events and on
+  a timer: every 10 s while Pirate Mode is on, every 60 s while it is off.
+  Each check reads the host's own chart list (no request to the server), the
+  plugin's chart sets only when the host's chart ids change, and the
+  settings, once for both overlays, only while Pirate Mode is on (if they
+  can't be read, e.g. not signed in, nothing changes). A check asked for
+  while one runs runs once more after it, so the last event of a Pirate Mode
+  tap is not missed. One subscription per event serves both overlays (the
+  host delivers an event once per subscription).
+- **What remains.** The hidden page itself loads in every client of a host
+  that runs background iframes; the manifest cannot make that conditional.
+  With Pirate Mode off that page makes one host-local call a minute; with
+  Pirate Mode on and both overlays off, one settings read every 10 s.
+
+Tests: the manifest has one background runtime, which both overlays use, and
+both are declared hidden.
 
 ## 13. Non-goals (v1)
 

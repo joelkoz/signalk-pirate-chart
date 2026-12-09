@@ -1,28 +1,19 @@
-// The pirate compass overlay's background runtime (Plotter Extensions image
-// overlay). While Pirate Mode is on (and the setting allows it), the runtime
-// shows its overlay and every frame the host asks for carries a compass rose at
-// the screen's bottom-left corner, drawn north-up; the host turns the image
-// with the map, so in head-up the rose turns with the chart. The pirate above
-// it is drawn turned back by the map's rotation, so it stays upright on screen.
-//
-// While it is not wanted the overlay is hidden: the host asks for no frames and
-// it takes none of the host's active-overlay slots. The pictures load the first
-// time it is wanted.
+// The pirate compass overlay's drawing, run by the plugin's overlay runtime
+// (web/src/overlays.ts, a Plotter Extensions background runtime), which loads
+// it the first time the compass is wanted and shows the overlay only while it
+// is (Pirate Mode on, setting on). Every frame the host asks for carries a
+// compass rose at the screen's bottom-left corner, drawn north-up; the host
+// turns the image with the map, so in head-up the rose turns with the chart.
+// The pirate above it is drawn turned back by the map's rotation, so it stays
+// upright on screen.
 //
 // A pan inside the host's margin (the map following the vessel) gets no new
 // request: the host moves the last image with the chart. The `map.view` event
 // says where the view settled, so a live frame puts the rose back in its corner.
-import {
-  connectExtension,
-  type ExtensionClient,
-  type MapViewEvent,
-  type OverlayRequestEvent,
-  type OverlayStateEvent
-} from 'signalk-plotterext-bus/extension'
+import type { ExtensionClient, MapViewEvent, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
 import { clearAspect, COMPASS, mercator, piratePosition, ROSE_ART, rosePosition, screenSize } from '../../src/shared/compass'
-import { getSettings } from './api'
 import { drawPirate, drawRose, loadCompassArt, type CompassArt } from './compass-art'
-import { overlaySwitch, pirateChartReader, watchPirateMode, type OverlaySwitch } from './overlay-switch'
+import type { OverlayRuntime, RuntimeContext } from './overlay-switch'
 
 const OVERLAY = 'pirate-compass'
 /** How long to wait before trying a live frame the host throttled once more. */
@@ -34,10 +25,8 @@ let request: OverlayRequestEvent | undefined
 let center: [number, number] | undefined
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
-/** Shows the overlay while the rose is wanted. */
-let sw: OverlaySwitch | undefined
-/** The host reports where the view settles (`map.view`); without it the rose sits in by the pan margin. */
-let followsView = false
+/** Whether the rose is wanted, and whether the host reports where the view settles (without it the rose sits in by the pan margin). */
+let context: Pick<RuntimeContext, 'wanted' | 'followsView'> = { wanted: () => false, followsView: false }
 /** Screen width / height, from the last request that showed it clearly. */
 let aspect = 16 / 10
 /** Where the rose was last drawn, in image CSS px, and for which request. */
@@ -66,7 +55,7 @@ function rose(art: CompassArt, ratio: number): OffscreenCanvas {
 function place(req: OverlayRequestEvent): [number, number] {
   const screen = screenSize(req, aspect)
   if (clearAspect(req.rotation)) aspect = screen.w / screen.h
-  return rosePosition(req, screen, COMPASS.radius, { center, panMargin: !followsView })
+  return rosePosition(req, screen, COMPASS.radius, { center, panMargin: !context.followsView })
 }
 
 /** The frame for `req`: the rose and pirate while wanted, otherwise empty. */
@@ -80,7 +69,7 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, req.width, req.height)
   drawn = undefined
-  if (sw?.wanted && art) {
+  if (context.wanted() && art) {
     const [x, y] = place(req)
     const r = req.pixelRatio
     ctx.drawImage(rose(art, r), Math.round((x - HALF) * r), Math.round((y - HALF) * r))
@@ -101,7 +90,7 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
 function send(client: ExtensionClient, answering?: OverlayRequestEvent): void {
   sending = sending.then(async () => {
     const req = answering ?? request
-    if (!req || !shown || (answering && !sw?.wanted)) return
+    if (!req || !shown || (answering && !context.wanted())) return
     const image = frame(req)
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
@@ -135,7 +124,7 @@ async function haveArt(): Promise<boolean> {
 /** The view settled somewhere else: put the rose back in its corner of the last image. */
 function follow(client: ExtensionClient, view: MapViewEvent): void {
   center = mercator(view.center)
-  if (!request || !sw?.wanted || !shown) return
+  if (!request || !context.wanted() || !shown) return
   if (drawn?.req === request) {
     const [x, y] = place(request)
     if (Math.hypot(x - drawn.at[0], y - drawn.at[1]) < COMPASS.followPx) return
@@ -143,41 +132,27 @@ function follow(client: ExtensionClient, view: MapViewEvent): void {
   send(client)
 }
 
-async function main(): Promise<void> {
-  const client = await connectExtension()
-  if (!client.hasCapability('overlays.image')) return
-  followsView = client.hasCapability('map')
-  await client.subscribe(['overlay.request'], (_name, params) => {
-    const req = params as OverlayRequestEvent
-    if (req.overlayId !== OVERLAY) return
-    request = req
-    center = undefined
-    // The host asks only while it shows the overlay.
-    shown = true
-    send(client, req)
-  })
-  await client.subscribe(['overlay.state'], (_name, params) => {
-    const st = params as OverlayStateEvent
-    if (st.overlayId !== OVERLAY) return
-    shown = st.visible && !st.suspended
-    if (!shown) canvas = undefined
-  })
-  if (followsView) await client.subscribe(['map.view'], (_name, params) => follow(client, params as MapViewEvent))
-  const pirate = pirateChartReader(client)
-  sw = overlaySwitch(client, {
-    overlayId: OVERLAY,
-    label: 'compass',
-    // The setting is read only while Pirate Mode is on.
-    shouldShow: async () => (await pirate()).on && (await getSettings()).pirateCompass,
+export function createCompass(client: ExtensionClient, rt: RuntimeContext): OverlayRuntime {
+  context = rt
+  return {
     prepare: haveArt,
     // A live frame for the latest request: the rose, or one empty frame so
     // nothing is left behind should the host not hide the overlay.
     changed: async () => {
       send(client)
       await sending
-    }
-  })
-  await watchPirateMode(client, sw)
+    },
+    onRequest: (req) => {
+      request = req
+      center = undefined
+      // The host asks only while it shows the overlay.
+      shown = true
+      send(client, req)
+    },
+    onState: (st) => {
+      shown = st.visible && !st.suspended
+      if (!shown) canvas = undefined
+    },
+    onView: (view) => follow(client, view)
+  }
 }
-
-void main().catch((e) => console.warn('compass: not started', e))
