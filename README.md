@@ -73,7 +73,7 @@ chart is turned head-up. It only shows while Pirate Mode is on; with Pirate
 Mode off its layer stays hidden and costs nothing. To turn it off for
 everyone, switch off **Sea monster** on the web app's **Configuration** page;
 to hide it on one screen, switch it off in Freeboard-SK's layer list (it
-stays off until Pirate Mode is next switched). It needs a
+stays off until Pirate Mode is next switched or the page reloads). It needs a
 Freeboard-SK that supports Plotter Extensions map overlays.
 
 ## Fantasy symbols (optional)

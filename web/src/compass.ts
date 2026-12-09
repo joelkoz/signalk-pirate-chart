@@ -87,7 +87,8 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
  * otherwise the request goes unanswered), or a live frame for the latest
  * request (empty while not wanted).
  */
-function send(client: ExtensionClient, answering?: OverlayRequestEvent): void {
+function send(client: ExtensionClient, answering?: OverlayRequestEvent, retrying = false): void {
+  // Never rejects: a failure here must not stop every later send.
   sending = sending.then(async () => {
     const req = answering ?? request
     if (!req || !shown || (answering && !context.wanted())) return
@@ -102,10 +103,14 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): void {
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
       if (r.accepted || answering) return
-      // Throttled: the host takes a live frame only so often, so try once more shortly.
-      if (r.reason === 'overlays.throttled') {
+      // Throttled: the host takes a live frame only so often, and none while
+      // the view moves. Try once more shortly; if the view was moving, the
+      // `map.view` it sends on settling brings another frame anyway, so a
+      // second refusal is left at that (no redrawing every few hundred ms
+      // through a long glide).
+      if (r.reason === 'overlays.throttled' && !retrying) {
         clearTimeout(retry)
-        retry = setTimeout(() => send(client), RETRY_MS)
+        retry = setTimeout(() => send(client, undefined, true), RETRY_MS)
       } else {
         console.debug(`compass: live frame not taken (${r.reason ?? 'refused'})`)
       }

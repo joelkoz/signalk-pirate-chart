@@ -51,8 +51,16 @@ async function main(): Promise<void> {
   })
   await client.subscribe(['overlay.state'], (_name, params) => {
     const st = params as OverlayStateEvent
+    switches.find((s) => s.f.overlayId === st.overlayId)?.sw.hostVisible(st.visible)
     byId(st.overlayId)?.onState(st)
   })
+  // The host's visibility at start-up, so a switch calls setVisibility (a
+  // config save) only when it must. Unknown, the first change sets it.
+  try {
+    for (const o of await client.overlays.list()) switches.find((s) => s.f.overlayId === o.id)?.sw.hostVisible(o.visible)
+  } catch (e) {
+    console.debug('pirate overlays: overlay state not read', e)
+  }
   if (followsView) {
     await client.subscribe(['map.view'], (_name, params) => {
       for (const { sw } of switches) sw.runtime?.onView?.(params as MapViewEvent)

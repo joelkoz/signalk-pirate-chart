@@ -830,10 +830,15 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
   Mode on and its setting on) and hides it when it no longer is
   (`web/src/overlay-switch.ts`). Hidden, the host asks for no frames and the
   overlay takes none of its active-overlay slots; a request that still
-  arrives for an overlay that is not wanted goes unanswered. It acts only on
-  a change, so a user who hides a layer by hand while Pirate Mode is on keeps
-  it hidden until the next change; the setting is the real off switch. If
-  the host refuses, the next check tries again.
+  arrives for an overlay that is not wanted goes unanswered. Each
+  `setVisibility` is a config save on the host, so the runtime reads the
+  host's visibility at start-up (`overlays.list`), follows `overlay.state`,
+  and calls it only when that differs from what is wanted: a client that
+  loads with Pirate Mode off saves nothing. It acts only on a change of
+  wanted, so a user who hides a layer by hand while Pirate Mode is on keeps
+  it hidden until Pirate Mode is next switched or the page reloads; the
+  setting is the real off switch. If the host refuses, the next check tries
+  again.
 - **Loaded when first wanted.** An overlay's code (a separate chunk) and its
   pictures load the first time it is wanted; one that is never switched on
   is never downloaded.
@@ -852,7 +857,10 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
   Pirate Mode on and both overlays off, one settings read every 10 s.
 
 Tests: the manifest has one background runtime, which both overlays use, and
-both are declared hidden.
+both are declared hidden; with a fake host, the switch calls `setVisibility`
+only when the host's visibility differs from what is wanted (not at all on a
+load with Pirate Mode off), not again for an unchanged wanted, and again
+after a refusal.
 
 ## 13. Non-goals (v1)
 

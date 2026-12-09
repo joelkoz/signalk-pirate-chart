@@ -3,9 +3,12 @@
 // its setting allows it. Hidden, the host asks for no frames and the overlay
 // takes none of the host's active (or animated) overlay slots.
 //
-// The host saves `overlays.setVisibility` as the layer's on/off choice, so a
-// switch acts only when "wanted" changes: a user who hides the layer by hand
-// keeps it hidden until the next change.
+// The host saves `overlays.setVisibility` as the layer's on/off choice: a
+// config save. So a switch knows the host's visibility (`overlays.list` at
+// start-up, then `overlay.state`) and calls it only when that differs from
+// what is wanted, and acts only when "wanted" changes: a client that loads
+// with Pirate Mode off saves nothing, and a user who hides the layer by hand
+// keeps it hidden until the next change (or the next page load).
 import type { ExtensionClient, MapViewEvent, OverlayRequestEvent, OverlayStateEvent } from 'signalk-plotterext-bus/extension'
 import { isPirateModeOn, pirateCharts, type ChartEntry } from '../../src/shared/pirate-mode'
 import type { ChartSet } from '../../src/shared/types'
@@ -63,11 +66,13 @@ export function pirateChartReader(client: ExtensionClient): () => Promise<Pirate
 }
 
 export interface OverlaySwitch {
-  /** Whether the overlay is wanted; undefined until the first `set`, which always sets the host's visibility. */
+  /** Whether the overlay is wanted; undefined until the first `set`. */
   readonly wanted: boolean | undefined
   /** The runtime, once the overlay has been wanted. */
   readonly runtime: OverlayRuntime | undefined
   set: (next: boolean) => Promise<void>
+  /** The host's visibility for the overlay (`overlays.list`, `overlay.state`). */
+  hostVisible: (visible: boolean) => void
 }
 
 /**
@@ -83,6 +88,8 @@ export function overlaySwitch(
 ): OverlaySwitch {
   let wanted: boolean | undefined
   let runtime: OverlayRuntime | undefined
+  /** The overlay's visibility as the host has it; undefined while unknown. */
+  let shownByHost: boolean | undefined
 
   async function ready(): Promise<boolean> {
     try {
@@ -101,6 +108,9 @@ export function overlaySwitch(
     get runtime() {
       return runtime
     },
+    hostVisible(visible) {
+      shownByHost = visible
+    },
     async set(next) {
       if (next && !(await ready())) next = false
       if (next === wanted) return
@@ -111,8 +121,11 @@ export function overlaySwitch(
         // Still show or hide it: a failed last frame must not keep a switched-off overlay on screen.
         console.warn(`${label}: could not update the overlay`, e)
       }
+      // Each call is a config save on the host: only when it differs.
+      if (shownByHost === next) return
       try {
         await client.overlays.setVisibility([overlayId], next)
+        shownByHost = next
       } catch (e) {
         // Not applied: forget the state, so the next check tries again.
         wanted = undefined

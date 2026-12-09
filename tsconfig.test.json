@@ -1,7 +1,11 @@
 {
-  "//": "Compiles src and the tests to CommonJS for node --test. Output is throwaway.",
+  "//": "Compiles src and the tests to CommonJS for node --test. Output is throwaway. The paths entry lets a test drive a web runtime module with a fake host: the bus publishes its extension types only through package exports.",
   "extends": "./tsconfig.json",
-  "compilerOptions": { "outDir": ".test-build", "rootDir": "." },
+  "compilerOptions": {
+    "outDir": ".test-build",
+    "rootDir": ".",
+    "paths": { "signalk-plotterext-bus/extension": ["./node_modules/signalk-plotterext-bus/dist/extension.d.ts"] }
+  },
   "include": ["src/**/*.ts", "test/**/*.ts", "tools/**/*.ts"],
   "exclude": ["node_modules", "plugin", "public", "web"]
 }
