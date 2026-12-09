@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { clearAspect, COMPASS, mercator, panMargin, PIRATE_ART, piratePosition, pirateSize, ROSE_ART, rosePosition, screenSize, type CompassView } from '../src/shared/compass'
+import { clearAspect, COMPASS, mercator, panMargin, PIRATE_ART, piratePosition, pirateSize, ROSE_ART, rosePosition, screenSize, turnInset, type CompassView, type Size } from '../src/shared/compass'
 
 /**
  * Freeboard-SK's padding, hard-coded rather than read from HOST_PAD so that a
@@ -48,6 +48,20 @@ function screenToImage(v: CompassView, w: number, h: number, [sx, sy]: [number, 
 const SCREENS: [number, number][] = [[1280, 800], [1920, 1080], [800, 1280], [1024, 600]]
 const deg = (d: number): number => (d * Math.PI) / 180
 
+/** Where the rose's centre should be on screen: its corner, further in by `turnInset` on a rotated map. */
+function roseOnScreen(w: number, h: number, rotation: number): [number, number] {
+  const t: Size = rotation !== 0 ? turnInset({ w, h }) : { w: 0, h: 0 }
+  return [COMPASS.insetX + t.w, h - COMPASS.insetY - t.h]
+}
+
+/** The screen point (CSS px) an image point lands on: the inverse of screenToImage, for the image's own centre. */
+function imageToScreen(v: CompassView, w: number, h: number, [x, y]: [number, number]): [number, number] {
+  const css = v.resolution * v.pixelRatio
+  const ix = x - (v.extent[2] - v.extent[0]) / css / 2, iy = -(y - (v.extent[3] - v.extent[1]) / css / 2)
+  const cos = Math.cos(v.rotation), sin = Math.sin(v.rotation)
+  return [w / 2 + ix * cos + iy * sin, h / 2 + (ix * sin - iy * cos)]
+}
+
 test('screen size: read back from the padded box at any clear angle', () => {
   for (const [w, h] of SCREENS) {
     for (const d of [0, 10, 25, 33, 57, 70, 90, 160, 180, 200, 300, -20]) {
@@ -70,11 +84,11 @@ test('screen size: near 45° the split comes from the last clear aspect', () => 
   }
 })
 
-test('rose: centred on its screen corner, whatever the rotation', () => {
+test('rose: centred on its screen corner (in by the turn inset when rotated), whatever the rotation', () => {
   for (const [w, h] of SCREENS) {
     for (const d of [0, 15, 45, 90, 120, 180, 270, 333]) {
       const v = hostRequest(w, h, deg(d))
-      const want = screenToImage(v, w, h, [COMPASS.insetX, h - COMPASS.insetY])
+      const want = screenToImage(v, w, h, roseOnScreen(w, h, v.rotation))
       const got = rosePosition(v, screenSize(v, w / h))
       assert.ok(Math.hypot(got[0] - want[0], got[1] - want[1]) < 2, `${w}×${h} at ${d}°: ${got.map(Math.round)} vs ${want.map(Math.round)}`)
     }
@@ -96,7 +110,7 @@ test('rose: follows a view that moved inside the host margin (the map following 
       const res = v.resolution * v.pixelRatio
       // 8 % of the screen, east and north: inside the 10 % margin, so the host asks for no new image.
       const center: [number, number] = [500_000 + 0.08 * w * res, 6_800_000 + 0.05 * h * res]
-      const want = screenToImage(v, w, h, [COMPASS.insetX, h - COMPASS.insetY], center)
+      const want = screenToImage(v, w, h, roseOnScreen(w, h, v.rotation), center)
       const got = rosePosition(v, screenSize(v, w / h), COMPASS.radius, { center })
       assert.ok(Math.hypot(got[0] - want[0], got[1] - want[1]) < 2, `${w}×${h} at ${d}°: ${got.map(Math.round)} vs ${want.map(Math.round)}`)
     }
@@ -137,6 +151,31 @@ test('rose: with the pan margin, a margin-sized pan cannot carry it off screen',
   }
 })
 
+test('rose: on a rotated map, still whole on screen after a turn under the host threshold', () => {
+  const r = COMPASS.radius
+  for (const [w, h] of [...SCREENS, [2560, 1440], [3840, 2160]] as [number, number][]) {
+    for (const d of [3, 30, 90, 160, 250, 357]) {
+      const v = hostRequest(w, h, deg(d))
+      const [sx, sy] = imageToScreen(v, w, h, rosePosition(v, screenSize(v, w / h)))
+      // The image turns with the map about the screen's centre, up to just under 5° either way.
+      for (const turn of [-1, 1].map((k) => k * (FSK_ROTATION_THRESHOLD - 1e-6))) {
+        const ox = sx - w / 2, oy = sy - h / 2
+        const tx = w / 2 + ox * Math.cos(turn) - oy * Math.sin(turn)
+        const ty = h / 2 + ox * Math.sin(turn) + oy * Math.cos(turn)
+        assert.ok(tx >= r - 0.5 && ty <= h - r + 0.5, `${w}×${h} at ${d}°, turned ${turn > 0 ? '+' : '-'}5°: rose at ${Math.round(tx)}, ${Math.round(ty)}`)
+      }
+    }
+  }
+})
+
+test('rose: north up, no turn inset (it sits exactly on its corner)', () => {
+  for (const [w, h] of SCREENS) {
+    const v = hostRequest(w, h, 0)
+    const [sx, sy] = imageToScreen(v, w, h, rosePosition(v, screenSize(v)))
+    assert.ok(Math.abs(sx - COMPASS.insetX) < 1 && Math.abs(sy - (h - COMPASS.insetY)) < 1, `${w}×${h}`)
+  }
+})
+
 test('mercator: EPSG:3857 metres for known points', () => {
   const half = Math.PI * 6378137
   for (const x of mercator([0, 0])) assert.ok(Math.abs(x) < 1e-6)
@@ -159,7 +198,8 @@ test('pirate: straight above the rose on screen, cutlass on the rope, and uprigh
   for (const d of [0, 20, 90, 135, 200, 300]) {
     const v = hostRequest(w, h, deg(d))
     const p = piratePosition(v, rosePosition(v, screenSize(v, w / h)))
-    const base: [number, number] = [COMPASS.insetX, h - COMPASS.insetY - up]
+    const corner = roseOnScreen(w, h, v.rotation)
+    const base: [number, number] = [corner[0], corner[1] - up]
     const want = screenToImage(v, w, h, base)
     assert.ok(Math.hypot(p.x - want[0], p.y - want[1]) < 2, `${d}°: at ${[p.x, p.y].map(Math.round)}, want ${want.map(Math.round)}`)
     // Screen-up in the image must be where the canvas rotation sends (0, -1).
