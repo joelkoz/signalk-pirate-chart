@@ -161,7 +161,13 @@ async function setWanted(client: ExtensionClient, next: boolean): Promise<void> 
   // nothing is left behind should the host not hide the overlay.
   send(client)
   await sending
-  await client.overlays.setVisibility([OVERLAY], next).catch((e) => console.warn('compass: could not show or hide the overlay', e))
+  try {
+    await client.overlays.setVisibility([OVERLAY], next)
+  } catch (e) {
+    // Not applied: forget the state, so the next check tries again.
+    wanted = undefined
+    console.warn('compass: could not show or hide the overlay', e)
+  }
 }
 
 let checking = false
