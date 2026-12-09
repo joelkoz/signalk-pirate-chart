@@ -288,7 +288,9 @@ test('the water check takes the chart zoom nearest the view, and the clearance a
   const c = MONSTER.clearancePx
   assert.deepEqual(waterQuery(12, 9, 13), { z: 12, r: c })
   assert.deepEqual(waterQuery(13.6, 9, 13), { z: 13, r: Math.round(c * 2 ** -0.6) })
-  assert.deepEqual(waterQuery(9.5, 11, 13), { z: 11, r: Math.round(c * 2 ** 1.5) })
+  assert.deepEqual(waterQuery(10, 11, 13), { z: 11, r: Math.round(c * 2) })
+  // Too far below the chart's zooms: the clearance would pass WATER_MAX_RADIUS.
+  assert.equal(waterQuery(9.5, 11, 13), null)
   assert.equal(waterQuery(5, 11, 13), null)
 })
 

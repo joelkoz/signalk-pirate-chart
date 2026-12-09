@@ -3,6 +3,8 @@
 // pirate chart.
 // Pure, so the background runtime (web/src/sea-monster.ts), the server's
 // water check and the tests share them.
+import { TILE_PX } from '../render/constants'
+import { latToTileY, lonToTileX } from './grid'
 
 /** A random number in [0, 1), e.g. Math.random. */
 export type Rand = () => number
@@ -351,8 +353,38 @@ export function lonLatToCss(box: ImageBox, p: Pt): Pt {
 
 // --- The water check (GET /api/chartsets/:id/water) ---
 
-export const WATER_MAX_POINTS = 64
-export const WATER_MAX_RADIUS = 256
+/** Points in one water check: what the runtime sends, its candidate paths' samples. */
+export const WATER_MAX_POINTS = MONSTER.candidates * MONSTER.samples
+/**
+ * The largest clearance checked, world px at the chart zoom: a view up to
+ * about 1.4 zooms below the chart's least zoom (inside the chart's zooms it
+ * is at most about 71).
+ */
+export const WATER_MAX_RADIUS = 128
+/**
+ * Distinct source tiles one water check may read. Each is decoded on the
+ * server's event loop (about 1 ms a tile on a fast machine, several times
+ * that on a Pi), so a check is capped well under the ring cache: a normal
+ * one over a screen of open water needs a dozen or two.
+ */
+export const WATER_MAX_TILES = 48
+
+/**
+ * The source tiles (`z/x/y`) a water check of `pts` with clearance `r` world
+ * px at zoom `z` reads: the tiles under each point's box. The server refuses
+ * a check that needs more than `WATER_MAX_TILES`; the runtime drops
+ * candidate paths until it fits.
+ */
+export function waterTiles(z: number, pts: Pt[], r: number): Set<string> {
+  const tiles = new Set<string>()
+  for (const [lon, lat] of pts) {
+    const wx = lonToTileX(lon, z) * TILE_PX
+    const wy = latToTileY(lat, z) * TILE_PX
+    for (let ty = Math.floor((wy - r) / TILE_PX); ty <= Math.floor((wy + r) / TILE_PX); ty++)
+      for (let tx = Math.floor((wx - r) / TILE_PX); tx <= Math.floor((wx + r) / TILE_PX); tx++) tiles.add(`${z}/${tx}/${ty}`)
+  }
+  return tiles
+}
 
 /**
  * The chart zoom to check water at for a view at `viewZoom`, and the clearance

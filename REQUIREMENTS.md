@@ -777,7 +777,14 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   answers for a `ready` chart, and drops its open file when the chart is
   re-rendered, edited, deleted or the plugin stops. It does not check when
   the view is so far from the chart's zooms that the clearance would exceed
-  256 world px.
+  128 world px (`WATER_MAX_RADIUS`; inside the chart's zooms it is at most
+  about 71). A check decodes its tiles on the server's event loop, so it is
+  bounded: at most 42 points (`WATER_MAX_POINTS`, the six paths' samples) and
+  at most 48 distinct source tiles (`WATER_MAX_TILES`, counted with
+  `waterTiles` before any tile is read; a larger check gets a 400). A screen
+  of six paths needs about 20 tiles; the runtime drops candidate paths until
+  its check fits, which matters only when the view is well below the chart's
+  zooms.
 - **Frames.** The host asks with `overlay.request`; while wanted the runtime
   answers every request (an empty image between surfacings) and during a surfacing sends
   live frames, one in flight, at the host's granted `liveInterval` but never
@@ -819,7 +826,10 @@ padding and turning its image as Freeboard-SK does shows it, at any rotation;
 every monster has a diving pose, which takes over while still up and never
 overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
 keep their length and margin and bend, also on a narrow portrait screen; px ↔ lon/lat through a request box;
-the check zoom and clearance; the points format; the water check on an
+the check zoom and clearance; the points format; the water route (404
+before the chart is finished or without source tiles, 400 for a bad zoom,
+clearance or point list and above the tile cap, all without opening the
+source tiles; a screen of six paths fits the cap); the water check on an
 all-ocean source (open inside, closed near the edge, outside and at another
 zoom) and on the real fixture (both open water and land); the manifest
 (declared hidden).

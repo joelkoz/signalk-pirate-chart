@@ -33,6 +33,8 @@ import {
   samplePath,
   screenToImage,
   waterQuery,
+  waterTiles,
+  WATER_MAX_TILES,
   type MonsterKind,
   type MonsterLook,
   type Path,
@@ -177,9 +179,15 @@ async function plan(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
     onScreen.push(p)
     paths.push(p.map((pt) => cssToLonLat(box, screenToImage(req, screen, pt))) as Path)
   }
+  // Sample in lon/lat: near enough at these distances. The server reads at
+  // most WATER_MAX_TILES tiles per check: drop candidates until it fits.
+  let pts = paths.flatMap((p) => samplePath(p))
+  while (paths.length && waterTiles(q.z, pts, q.r).size > WATER_MAX_TILES) {
+    paths.pop()
+    onScreen.pop()
+    pts = paths.flatMap((p) => samplePath(p))
+  }
   if (!paths.length) return undefined
-  // Sample in lon/lat: near enough at these distances.
-  const pts = paths.flatMap((p) => samplePath(p))
   const { open } = await checkWater(cs.id, q.z, q.r, formatPoints(pts))
   const n = MONSTER.samples
   const i = paths.findIndex((_, j) => open.slice(j * n, (j + 1) * n).every(Boolean))
