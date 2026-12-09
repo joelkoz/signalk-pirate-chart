@@ -37,7 +37,7 @@ Each chart in the list has these buttons:
   part you had looks the same, and the old chart stays on screen until the new
   one is ready.
 - **Re-roll** redraws it with its palms (on land, close in) and compass roses
-  (in open water, zoomed out) in new places, without downloading anything
+  (in open water) in new places, without downloading anything
   again.
 - **Cancel** while it's downloading or drawing, **Retry** if it failed or was
   cancelled, and **Delete**.
