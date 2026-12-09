@@ -64,6 +64,17 @@ follows your boat. With Pirate Mode off it stays hidden and costs next to
 nothing.
 Turn it off with **Pirate compass** on the Configuration page.
 
+## Sea monster
+
+Every half minute to minute and a half, a sea monster surfaces in the open
+water of your pirate chart: a sea serpent, a kraken, a whale or a shark rises
+with a ripple, swims a short curve and sinks again. It only shows over a pirate
+chart that's switched on, so Pirate Mode turns it on and off too. To turn it
+off for everyone, switch off **Sea monster** on the web app's
+**Configuration** page; to hide it on one screen, switch it off in
+Freeboard-SK's layer list. It needs a
+Freeboard-SK that supports Plotter Extensions map overlays.
+
 ## Fantasy symbols (optional)
 
 Pirate Charts can also make Freeboard-SK's markers piratey. They are off until

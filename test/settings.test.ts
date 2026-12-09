@@ -7,27 +7,29 @@ const OFF = { enabled: false, scale: 50, aliases: [] }
 const ON = { enabled: true, scale: 50, aliases: [] }
 
 test('saved options fall back to defaults, one entry per catalog id', () => {
-  const defaults = { useFantasySymbols: false, pirateCompass: true, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
+  const defaults = { useFantasySymbols: false, seaMonster: true, pirateCompass: true, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
   assert.deepEqual(settingsFrom(undefined, IDS), defaults, 'every symbol on, the master switch off')
   assert.deepEqual(settingsFrom({ renderWorkers: -2, symbols: [] }, IDS), defaults)
   assert.deepEqual(settingsFrom({ useFantasySymbols: false, renderWorkers: 2.5, symbols: { kraken: { enabled: 'yes', scale: 101 } } }, IDS), defaults)
   assert.deepEqual(
     settingsFrom({ useFantasySymbols: true, renderWorkers: 3, symbols: { kraken: { enabled: false, scale: 80, aliases: [] }, gone: { enabled: true, scale: 50, aliases: [] } } }, IDS),
-    { useFantasySymbols: true, pirateCompass: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
+    { useFantasySymbols: true, seaMonster: true, pirateCompass: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
     'a symbol the saved settings do not name yet (a new one) starts on'
   )
 })
 
 test('a partial update changes only what it names', () => {
-  const cur: PluginSettings = { useFantasySymbols: true, pirateCompass: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
+  const cur: PluginSettings = { useFantasySymbols: true, seaMonster: true, pirateCompass: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
   assert.deepEqual(mergeSettings(cur, { symbols: { 'route-end': { enabled: true } } }), {
     useFantasySymbols: true,
+    seaMonster: true,
     pirateCompass: true,
     renderWorkers: 2,
     symbols: { 'route-end': { enabled: true, scale: 50, aliases: [] }, kraken: { enabled: true, scale: 70, aliases: [] } }
   })
   assert.deepEqual(mergeSettings(cur, { symbols: { kraken: { scale: 0 } }, renderWorkers: 0, extra: 'ignored' }), {
     useFantasySymbols: true,
+    seaMonster: true,
     pirateCompass: true,
     renderWorkers: 0,
     symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 0, aliases: [] } }
@@ -44,7 +46,8 @@ test('wrong types, unknown symbols and out-of-range values are rejected', () => 
     { symbols: [] }, { symbols: { nope: { enabled: true } } }, { symbols: { kraken: true } },
     { symbols: { kraken: { enabled: 1 } } }, { symbols: { kraken: { scale: -1 } } }, { symbols: { kraken: { scale: 101 } } },
     { symbols: { kraken: { scale: 2.5 } } }, { symbols: { kraken: { scale: '50' } } },
-    { useFantasySymbols: 'false' }, { useFantasySymbols: 0 }, { useFantasySymbols: null }
+    { useFantasySymbols: 'false' }, { useFantasySymbols: 0 }, { useFantasySymbols: null },
+    { seaMonster: 'off' }, { seaMonster: 1 }, { pirateCompass: 'on' }, { pirateCompass: 0 }
   ]) {
     assert.equal(typeof mergeSettings(cur, body), 'string', JSON.stringify(body))
   }
@@ -101,6 +104,16 @@ test('aliases are saved per symbol, replace the list, and belong to one symbol o
   )
 })
 
+test('the sea monster is on unless saved off, and can be switched alone', () => {
+  assert.equal(settingsFrom({}, IDS).seaMonster, true)
+  assert.equal(settingsFrom({ seaMonster: 'no' }, IDS).seaMonster, true)
+  const off = settingsFrom({ seaMonster: false }, IDS)
+  assert.equal(off.seaMonster, false)
+  const on = mergeSettings(off, { seaMonster: true }) as PluginSettings
+  assert.equal(on.seaMonster, true)
+  assert.deepEqual({ ...on, seaMonster: false }, off, 'nothing else changed')
+})
+
 test('the pirate compass is on unless saved off, and can be switched alone', () => {
   assert.equal(settingsFrom({}, IDS).pirateCompass, true)
   assert.equal(settingsFrom({ pirateCompass: 'no' }, IDS).pirateCompass, true)
@@ -109,5 +122,4 @@ test('the pirate compass is on unless saved off, and can be switched alone', () 
   const on = mergeSettings(off, { pirateCompass: true }) as PluginSettings
   assert.equal(on.pirateCompass, true)
   assert.deepEqual({ ...on, pirateCompass: false }, off, 'nothing else changed')
-  assert.equal(typeof mergeSettings(off, { pirateCompass: 'on' }), 'string')
 })

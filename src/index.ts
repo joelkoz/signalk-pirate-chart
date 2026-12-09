@@ -7,10 +7,12 @@ import { MBTiles } from './mbtiles'
 import { workerCount } from './render/pool'
 import { isValidBlock, isValidZoomRange, MAX_SOURCE_TILES, planFromBlocks, snapZoomFor, type ChartPlan } from './shared/grid'
 import { chartResourceName } from './shared/pirate-mode'
+import { parsePoints, WATER_MAX_RADIUS } from './shared/sea-monster'
 import { plotterManifest } from './plotterext'
 import { mergeSettings, servedSymbols, settingsFrom, type PluginSettings } from './shared/settings'
 import { ATTRIBUTION, type ChartSet, type CreateChartSetRequest } from './shared/types'
 import { chartSetId, Store } from './store'
+import { WaterProbe } from './water'
 import { SETTING_IDS, settingIdOf, SYMBOLS } from './symbols/catalog'
 import { activeSymbols, findSymbol, listSymbols, scaledSvg, servedAliases, SYMBOL_ROUTE, symbolForFile, symbolGroups, symbolsDir, type SymbolSettings } from './symbols/provider'
 
@@ -32,15 +34,22 @@ module.exports = (app: ServerAPI): Plugin => {
   let store: Store | undefined
   let jobs: JobRunner | undefined
   const openCharts = new Map<string, MBTiles>()
+  const waterProbes = new Map<string, WaterProbe>()
   let settings: PluginSettings = settingsFrom({}, SYMBOL_IDS)
   /** The symbol settings Freeboard-SK is served (empty while stopped). */
   let symbols: SymbolSettings = {}
   let symbolRouteRegistered = false
   const startedAt = new Date().toISOString()
 
+  const closeProbe = (id: string): void => {
+    waterProbes.get(id)?.close()
+    waterProbes.delete(id)
+  }
+
   const closeChart = (id: string): void => {
     openCharts.get(id)?.close()
     openCharts.delete(id)
+    closeProbe(id)
   }
 
   const status = (): void => {
@@ -219,7 +228,7 @@ module.exports = (app: ServerAPI): Plugin => {
     stop: () => {
       symbols = {}
       jobs?.stop()
-      for (const id of [...openCharts.keys()]) closeChart(id)
+      for (const id of new Set([...openCharts.keys(), ...waterProbes.keys()])) closeChart(id)
       jobs = undefined
       store = undefined
     },
@@ -289,6 +298,33 @@ module.exports = (app: ServerAPI): Plugin => {
         if (!data) return void res.sendStatus(404)
         res.set({ 'Content-Type': 'image/webp', 'Cache-Control': `public, max-age=${TILE_CACHE_SECONDS}` })
         res.send(Buffer.from(data))
+      })
+
+      // Open-water checks for the sea monster overlay: which of the points
+      // (lon,lat;…) the chart shows as open sea at zoom z, with no coastline
+      // within r world px. Answered from the cached source tiles only.
+      read.get('/api/chartsets/:id/water', (req: Request, res: Response) => {
+        if (notRunning(res)) return
+        const id = String(req.params.id)
+        const cs = store!.get(id)
+        if (!cs?.hasChart || cs.state !== 'ready') {
+          // Its source tiles may be changing (an edit); reopen once it is ready.
+          closeProbe(id)
+          return void res.status(404).json({ error: 'no finished chart' })
+        }
+        const z = Number(req.query.z), r = Number(req.query.r)
+        const pts = parsePoints(String(req.query.pts ?? ''))
+        if (!Number.isInteger(z) || z < cs.minzoom || z > cs.maxzoom) return void res.status(400).json({ error: 'z is not one of the chart\'s zooms' })
+        if (!Number.isInteger(r) || r < 1 || r > WATER_MAX_RADIUS) return void res.status(400).json({ error: `r must be 1..${WATER_MAX_RADIUS}` })
+        if (!pts) return void res.status(400).json({ error: 'pts must be lon,lat;lon,lat;…' })
+        let probe = waterProbes.get(id)
+        if (!probe) {
+          const file = store!.paths(id).source
+          if (!existsSync(file)) return void res.status(404).json({ error: 'no source tiles' })
+          probe = new WaterProbe(file, cs)
+          waterProbes.set(id, probe)
+        }
+        res.json({ open: pts.map((p) => probe.isOpen(z, p, r)) })
       })
 
       router.post('/api/chartsets', (req: Request, res: Response) => {

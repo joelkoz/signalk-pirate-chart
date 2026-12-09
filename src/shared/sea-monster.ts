@@ -1,0 +1,312 @@
+// The sea monster: the rules behind the overlay that now and then shows a
+// sea serpent, a kraken, a whale or a shark surfacing in the open water of a
+// pirate chart.
+// Pure, so the background runtime (web/src/sea-monster.ts), the server's
+// water check and the tests share them.
+
+/** A random number in [0, 1), e.g. Math.random. */
+export type Rand = () => number
+
+export const MONSTER = {
+  /** Wait between surfacings, ms. */
+  minDelayMs: 30_000,
+  maxDelayMs: 90_000,
+  /** How long one surfacing lasts, ms. */
+  durationMs: 9_000,
+  /** Length of the curved path it swims, CSS px. */
+  minPathPx: 160,
+  maxPathPx: 260,
+  /** Keep the whole path this far inside the view, CSS px. */
+  marginPx: 70,
+  /** Open water needed around each point of the path, CSS px: about half a monster. */
+  clearancePx: 50,
+  /** Points of the path checked for open water. */
+  samples: 7,
+  /** Paths tried per surfacing (one water check for all of them). */
+  candidates: 6,
+  /** The least time between animation frames it asks the host for, ms (15 fps). */
+  liveIntervalMs: 66,
+  /** How soon to send again after the host refused a frame as too early, ms. */
+  retryMs: 8
+} as const
+
+export const MONSTER_KINDS = ['serpent', 'kraken', 'whale', 'shark'] as const
+export type MonsterKind = (typeof MONSTER_KINDS)[number]
+
+/**
+ * One painted picture of a monster, in `assets/monsters/<file>.webp`, facing
+ * right. `waterline` is the row (image px from the top) where the body meets
+ * the water: above it the monster rises out of the sea, below it is the
+ * painted water it rises from. `bodyX` is the column the visible body is
+ * centred on (a diving tail sits well left of the middle): the ripple rings
+ * spread from there.
+ */
+export interface MonsterPose {
+  file: string
+  width: number
+  height: number
+  waterline: number
+  bodyX: number
+}
+
+/**
+ * How one monster can look: optionally a pose it surfaces in (fins first,
+ * arms first, a back like an island), optionally one it shows next, once
+ * up (the shark low in the water, before it lunges), the pose it swims in, optionally one it takes
+ * just before it dives (the shark banking, the whale rolling head-down), and
+ * optionally one it dives in (a tail or a fluke going under).
+ */
+export interface MonsterLook {
+  appear?: MonsterPose
+  burst?: MonsterPose
+  rest: MonsterPose
+  predive?: MonsterPose
+  sink?: MonsterPose
+}
+
+/** The kraken's arms in a whirlpool, whatever it holds: they come up first and go down last. */
+const KRAKEN_DIVE: MonsterPose = { file: 'kraken-dive', width: 400, height: 247, waterline: 172, bodyX: 170 }
+
+/** The art, by kind: its width on screen (CSS px) and the looks to pick from. */
+export const MONSTER_ART: Record<MonsterKind, { widthPx: number; looks: MonsterLook[] }> = {
+  serpent: {
+    widthPx: 150,
+    looks: [
+      {
+        appear: { file: 'serpent-roar', width: 400, height: 263, waterline: 208, bodyX: 251 },
+        rest: { file: 'serpent-calm', width: 400, height: 263, waterline: 208, bodyX: 246 },
+        sink: { file: 'serpent-dive', width: 400, height: 198, waterline: 143, bodyX: 73 }
+      }
+    ]
+  },
+  kraken: {
+    widthPx: 130,
+    looks: [
+      { appear: KRAKEN_DIVE, rest: { file: 'kraken-bottle', width: 400, height: 340, waterline: 265, bodyX: 196 }, sink: KRAKEN_DIVE },
+      { appear: KRAKEN_DIVE, rest: { file: 'kraken-hat', width: 400, height: 356, waterline: 281, bodyX: 179 }, sink: KRAKEN_DIVE }
+    ]
+  },
+  whale: {
+    widthPx: 150,
+    looks: [
+      {
+        appear: { file: 'whale-appear', width: 400, height: 169, waterline: 112, bodyX: 209 },
+        rest: { file: 'whale', width: 400, height: 331, waterline: 265, bodyX: 247 },
+        predive: { file: 'whale-turn', width: 400, height: 274, waterline: 214, bodyX: 193 },
+        sink: { file: 'whale-dive', width: 400, height: 285, waterline: 219, bodyX: 104 }
+      }
+    ]
+  },
+  shark: {
+    widthPx: 150,
+    looks: [
+      {
+        appear: { file: 'shark-appear', width: 400, height: 108, waterline: 67, bodyX: 228 },
+        burst: { file: 'shark-low', width: 400, height: 167, waterline: 127, bodyX: 236 },
+        rest: { file: 'shark-lunge', width: 400, height: 233, waterline: 177, bodyX: 231 },
+        predive: { file: 'shark-turn', width: 400, height: 242, waterline: 184, bodyX: 201 },
+        sink: { file: 'shark-dive', width: 400, height: 217, waterline: 163, bodyX: 77 }
+      }
+    ]
+  }
+}
+
+/** Every picture file of the art, once. */
+export const monsterFiles = (): string[] =>
+  [...new Set(Object.values(MONSTER_ART).flatMap((a) => a.looks.flatMap((l) => lookPoses(l).map((p) => p.file))))]
+
+/** A look's poses in the order it shows them: appear, burst, rest, predive, sink, where it has them. */
+export const lookPoses = (l: MonsterLook): MonsterPose[] =>
+  [l.appear, l.burst, l.rest, l.predive, l.sink].filter((p): p is MonsterPose => p !== undefined)
+
+/** A point in CSS px of the overlay image, or lon/lat. */
+export type Pt = [number, number]
+
+/** A quadratic Bézier curve: start, control, end. */
+export type Path = [Pt, Pt, Pt]
+
+export const nextDelayMs = (rand: Rand): number => MONSTER.minDelayMs + rand() * (MONSTER.maxDelayMs - MONSTER.minDelayMs)
+
+const pickOf = <T>(rand: Rand, list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(rand() * list.length))]
+
+export const pickKind = (rand: Rand): MonsterKind => pickOf(rand, MONSTER_KINDS)
+
+/** One of the kind's looks, e.g. the kraken with its bottle or its hat. */
+export const pickLook = (rand: Rand, kind: MonsterKind): MonsterLook => pickOf(rand, MONSTER_ART[kind].looks)
+
+export function pointAt([a, c, b]: Path, s: number): Pt {
+  const u = 1 - s
+  return [u * u * a[0] + 2 * u * s * c[0] + s * s * b[0], u * u * a[1] + 2 * u * s * c[1] + s * s * b[1]]
+}
+
+/** The direction of travel at s, radians (0 = east, clockwise on screen). */
+export function headingAt([a, c, b]: Path, s: number): number {
+  const dx = 2 * (1 - s) * (c[0] - a[0]) + 2 * s * (b[0] - c[0])
+  const dy = 2 * (1 - s) * (c[1] - a[1]) + 2 * s * (b[1] - c[1])
+  return Math.atan2(dy, dx)
+}
+
+/**
+ * Which way the pictures face for a whole surfacing: 1 (as drawn, east) or
+ * -1 (mirrored, west), from where it starts to where it ends. Never per
+ * frame: a curve that swings past north or south would flip it mid-swim.
+ */
+export const facingOf = ([a, , b]: Path): 1 | -1 => (b[0] >= a[0] ? 1 : -1)
+
+/**
+ * How much later than the granted interval to send the next live frame, ms:
+ * enough to absorb message-passing jitter, so the host never sees a frame
+ * as early and drops it.
+ */
+export const paceMarginMs = (liveMs: number): number => Math.max(3, Math.round(liveMs * 0.08))
+
+/** `n` evenly spaced points from start to end. */
+export const samplePath = (path: Path, n: number = MONSTER.samples): Pt[] =>
+  Array.from({ length: n }, (_, i) => pointAt(path, n === 1 ? 0 : i / (n - 1)))
+
+/**
+ * A random curved path inside a view of `width` × `height` CSS px: a start, an
+ * end at a random heading and length, and a control point pushed sideways so
+ * the path bends. Null when the view is too small to hold one.
+ */
+export function randomPath(rand: Rand, width: number, height: number): Path | null {
+  const m = MONSTER.marginPx
+  if (width < 2 * m + MONSTER.minPathPx || height < 2 * m + MONSTER.minPathPx / 2) return null
+  for (let tries = 0; tries < 20; tries++) {
+    const a: Pt = [m + rand() * (width - 2 * m), m + rand() * (height - 2 * m)]
+    const len = MONSTER.minPathPx + rand() * (MONSTER.maxPathPx - MONSTER.minPathPx)
+    const h = rand() * 2 * Math.PI
+    const b: Pt = [a[0] + Math.cos(h) * len, a[1] + Math.sin(h) * len]
+    if (b[0] < m || b[0] > width - m || b[1] < m || b[1] > height - m) continue
+    const bend = (rand() < 0.5 ? -1 : 1) * (0.2 + 0.25 * rand()) * len
+    const c: Pt = [(a[0] + b[0]) / 2 - Math.sin(h) * bend, (a[1] + b[1]) / 2 + Math.cos(h) * bend]
+    return [a, c, b]
+  }
+  return null
+}
+
+const ease = (x: number): number => x * x * (3 - 2 * x)
+const clamp01 = (x: number): number => Math.max(0, Math.min(1, x))
+
+/** How long a change of pose takes, as a share of the surfacing (about 0.1 s). */
+export const POSE_CUT = 0.012
+
+/** 0 before `at`, 1 after it, changing over POSE_CUT centred on it. */
+const cut = (t: number, at: number, width = POSE_CUT): number => ease(clamp01((t - at) / width + 0.5))
+
+/** When the poses change, as a share of the surfacing. */
+export const POSE_AT = { swim: 0.27, swimOn: 0.38, predive: 0.66, dive: 0.76 }
+
+/**
+ * How long the painted water under the poses takes to blend from one pose's
+ * to the next, as a share of the surfacing (about 0.8 s). The monster itself
+ * changes in a cut; only the water blends.
+ */
+export const WATER_BLEND = 0.09
+
+/** Which pose weights are showing: `appear`, `burst`, `predive` and `sink`; the swimming pose takes the rest. */
+export interface PoseWeights {
+  appear: number
+  burst: number
+  predive: number
+  sink: number
+}
+
+function poseWeights(t: number, width: number): PoseWeights {
+  return {
+    appear: 1 - cut(t, POSE_AT.swim, width),
+    burst: cut(t, POSE_AT.swim, width) - cut(t, POSE_AT.swimOn, width),
+    predive: cut(t, POSE_AT.predive, width) - cut(t, POSE_AT.dive, width),
+    sink: cut(t, POSE_AT.dive, width)
+  }
+}
+
+export interface Ripple {
+  /** Where on the path the ring spreads: where it surfaced (0) or sank (1). */
+  at: 0 | 1
+  /** How far the ring has spread, 0..1. */
+  p: number
+}
+
+export interface Phase extends PoseWeights {
+  /** Time, 0..1 of the surfacing. */
+  t: number
+  /** Position along the path, 0..1. */
+  s: number
+  /** The pose weights blended over WATER_BLEND, for the painted water under the poses. */
+  water: PoseWeights
+  /** How far out of the water, 0..1; also its opacity. */
+  rise: number
+  ripples: Ripple[]
+}
+
+/** The look of a surfacing at `t`, 0..1 of its duration: rise (in its surfacing pose), burst, swim, pre-dive, dive and sink. */
+export function phaseAt(t: number): Phase {
+  t = clamp01(t)
+  const rise = ease(clamp01(Math.min(t / 0.15, (1 - t) / 0.2)))
+  const ripples: Ripple[] = []
+  if (t < 0.35) ripples.push({ at: 0, p: t / 0.35 })
+  if (t > 0.75) ripples.push({ at: 1, p: (t - 0.75) / 0.25 })
+  // It rises in its surfacing pose (fins, a roar, arms first), changes to
+  // swim (after a burst pose, for one that has it), and to its pre-dive and
+  // diving poses before it goes under. Each change is a cut (POSE_CUT, under
+  // two frames), never a slow blend, as two half-clear monsters read as a
+  // ghosted double. Only the painted water under the poses blends.
+  return { t, s: 0.05 + 0.9 * ease(t), ...poseWeights(t, POSE_CUT), water: poseWeights(t, WATER_BLEND), rise, ripples }
+}
+
+// --- Web Mercator, as the overlay image is laid out (EPSG:3857 metres) ---
+
+const R = 6378137
+
+export const lonLatToMerc = ([lon, lat]: Pt): Pt => [
+  (lon * Math.PI * R) / 180,
+  R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))
+]
+
+export const mercToLonLat = ([x, y]: Pt): Pt => [(x / R) * (180 / Math.PI), (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI)]
+
+/** The part of an overlay request that places the image on the map. */
+export interface ImageBox {
+  extent: [number, number, number, number]
+  /** Metres per image pixel. */
+  resolution: number
+  pixelRatio: number
+}
+
+/** CSS px of the overlay image → lon/lat. */
+export const cssToLonLat = (box: ImageBox, [x, y]: Pt): Pt =>
+  mercToLonLat([box.extent[0] + x * box.pixelRatio * box.resolution, box.extent[3] - y * box.pixelRatio * box.resolution])
+
+/** Lon/lat → CSS px of the overlay image. */
+export function lonLatToCss(box: ImageBox, p: Pt): Pt {
+  const [mx, my] = lonLatToMerc(p)
+  return [(mx - box.extent[0]) / box.resolution / box.pixelRatio, (box.extent[3] - my) / box.resolution / box.pixelRatio]
+}
+
+// --- The water check (GET /api/chartsets/:id/water) ---
+
+export const WATER_MAX_POINTS = 64
+export const WATER_MAX_RADIUS = 256
+
+/**
+ * The chart zoom to check water at for a view at `viewZoom`, and the clearance
+ * there in world px. Null when the chart's zooms are too far from the view
+ * for the clearance to mean anything.
+ */
+export function waterQuery(viewZoom: number, minzoom: number, maxzoom: number): { z: number; r: number } | null {
+  const z = Math.max(minzoom, Math.min(maxzoom, Math.round(viewZoom)))
+  const r = Math.max(1, Math.round(MONSTER.clearancePx * 2 ** (z - viewZoom)))
+  return r > WATER_MAX_RADIUS ? null : { z, r }
+}
+
+/** `lon,lat;lon,lat;…`, as the water check takes its points. */
+export const formatPoints = (pts: Pt[]): string => pts.map(([lon, lat]) => `${lon.toFixed(6)},${lat.toFixed(6)}`).join(';')
+
+/** The points of a water check, or null when the string is not a valid list. */
+export function parsePoints(s: string): Pt[] | null {
+  const pts = s.split(';').map((p) => p.split(',').map(Number))
+  if (!pts.length || pts.length > WATER_MAX_POINTS) return null
+  if (pts.some((p) => p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 85.06)) return null
+  return pts as Pt[]
+}

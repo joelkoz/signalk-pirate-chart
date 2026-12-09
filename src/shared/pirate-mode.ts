@@ -60,3 +60,8 @@ export function pressKind(durationMs: number, movedPx: number): PressKind {
   if (durationMs >= GESTURE.holdMs) return 'hold'
   return durationMs <= GESTURE.tapMaxMs ? 'tap' : 'none'
 }
+
+/** The chart set a host chart entry shows, matched as in pirateCharts. */
+export function chartSetOf<S extends Pick<ChartSet, 'id' | 'name'>>(entry: ChartEntry, sets: readonly S[]): S | undefined {
+  return sets.find((s) => s.id === entry.id) ?? sets.find((s) => chartResourceName(s) === entry.name)
+}

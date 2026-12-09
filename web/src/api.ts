@@ -67,3 +67,7 @@ export async function loginStatus(): Promise<LoginStatus | undefined> {
     return undefined
   }
 }
+
+/** Which points (lon/lat) the chart shows as open sea at zoom z, with no coast within r world px. */
+export const checkWater = (id: string, z: number, r: number, pts: string) =>
+  call<{ open: boolean[] }>('GET', `/chartsets/${encodeURIComponent(id)}/water?z=${z}&r=${r}&pts=${encodeURIComponent(pts)}`)

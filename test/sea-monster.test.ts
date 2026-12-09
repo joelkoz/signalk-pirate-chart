@@ -1,0 +1,270 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { MBTiles } from '../src/mbtiles'
+import { TILE_PX } from '../src/render/constants'
+import { planFromTiles, tileXToLon, tileYToLat, type Block } from '../src/shared/grid'
+import {
+  MONSTER,
+  MONSTER_ART,
+  MONSTER_KINDS,
+  monsterFiles,
+  lookPoses,
+  paceMarginMs,
+  facingOf,
+  POSE_CUT,
+  cssToLonLat,
+  formatPoints,
+  lonLatToCss,
+  nextDelayMs,
+  parsePoints,
+  phaseAt,
+  pickKind,
+  pickLook,
+  pointAt,
+  randomPath,
+  headingAt,
+  type Path,
+  samplePath,
+  waterQuery,
+  WATER_MAX_POINTS,
+  type Pt
+} from '../src/shared/sea-monster'
+import { WaterProbe } from '../src/water'
+
+const FIXTURE = join(__dirname, '..', '..', 'test', 'fixtures', 'big-pine-z12.mbtiles')
+
+/** A seeded generator, so the random tests are repeatable. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 2 ** 32
+  }
+}
+
+test('it surfaces every 30 to 90 seconds', () => {
+  assert.equal(nextDelayMs(() => 0), 30_000)
+  assert.equal(nextDelayMs(() => 0.5), 60_000)
+  assert.ok(nextDelayMs(() => 0.999999) <= 90_000)
+})
+
+test('each of the four monsters is picked, about equally often', () => {
+  const rand = rng(7)
+  const count = new Map<string, number>()
+  for (let i = 0; i < 4000; i++) {
+    const k = pickKind(rand)
+    count.set(k, (count.get(k) ?? 0) + 1)
+  }
+  assert.deepEqual([...count.keys()].sort(), [...MONSTER_KINDS].sort())
+  for (const [k, n] of count) assert.ok(n > 800 && n < 1200, `${k}: ${n}`)
+  assert.equal(pickKind(() => 0.999999), MONSTER_KINDS[MONSTER_KINDS.length - 1])
+})
+
+const MONSTERS_DIR = join(__dirname, '..', '..', 'assets', 'monsters')
+
+/** Width and height of a WebP file (VP8X, VP8L or VP8 header). */
+function webpSize(buf: Buffer): [number, number] {
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(buf.toString('ascii', 8, 12), 'WEBP')
+  const chunk = buf.toString('ascii', 12, 16)
+  if (chunk === 'VP8X') return [buf.readUIntLE(24, 3) + 1, buf.readUIntLE(27, 3) + 1]
+  if (chunk === 'VP8L') {
+    const b = buf.readUInt32LE(21)
+    return [(b & 0x3fff) + 1, ((b >> 14) & 0x3fff) + 1]
+  }
+  return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff]
+}
+
+test('every monster picture in the catalog is a WebP of its stated size, and every file is in the catalog', () => {
+  const files = monsterFiles()
+  assert.deepEqual(readdirSync(MONSTERS_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.replace(/\.webp$/, '')).sort(), [...files].sort())
+  for (const kind of MONSTER_KINDS) {
+    assert.ok(MONSTER_ART[kind].looks.length > 0, kind)
+    for (const look of MONSTER_ART[kind].looks)
+      for (const p of lookPoses(look)) {
+        const buf = readFileSync(join(MONSTERS_DIR, `${p.file}.webp`))
+        assert.deepEqual(webpSize(buf), [p.width, p.height], p.file)
+        assert.ok(p.waterline > p.height / 2 && p.waterline < p.height, `${p.file}: the water line is in the lower half`)
+        assert.ok(p.bodyX > 0 && p.bodyX < p.width, `${p.file}: the body is inside the picture`)
+        assert.ok(buf.length < 120_000, `${p.file}: ${buf.length} bytes`)
+      }
+  }
+})
+
+test('a look is picked from its kind, e.g. the kraken with its bottle or its hat', () => {
+  const rand = rng(3)
+  const seen = new Set<string>()
+  for (let i = 0; i < 200; i++) seen.add(pickLook(rand, 'kraken').rest.file)
+  assert.deepEqual([...seen].sort(), MONSTER_ART.kraken.looks.map((l) => l.rest.file).sort())
+})
+
+test('it rises in its surfacing pose and holds it a moment once up, then turns to swim', () => {
+  assert.equal(phaseAt(0).appear, 1)
+  assert.equal(phaseAt(0.2).appear, 1)
+  assert.equal(phaseAt(0.5).appear, 0)
+  for (let t = 0; t <= 1; t += 0.01) if (phaseAt(t).rise < 1 && t < 0.5) assert.equal(phaseAt(t).appear, 1, `still rising at t=${t.toFixed(2)}`)
+  // The shark comes fins first, swims low, then lunges, the serpent roaring, the whale back first, the kraken arms first.
+  assert.equal(MONSTER_ART.shark.looks[0].appear?.file, 'shark-appear')
+  assert.equal(MONSTER_ART.shark.looks[0].burst?.file, 'shark-low')
+  assert.equal(MONSTER_ART.shark.looks[0].rest.file, 'shark-lunge')
+  assert.equal(MONSTER_ART.serpent.looks[0].appear?.file, 'serpent-roar')
+  assert.equal(MONSTER_ART.whale.looks[0].appear?.file, 'whale-appear')
+  for (const look of MONSTER_ART.kraken.looks) assert.equal(look.appear?.file, 'kraken-dive')
+})
+
+test('the shark holds its fins once up, swims low, then lunges; the pre-dive pose comes right before the dive', () => {
+  assert.equal(phaseAt(0.2).appear, 1, 'fins still up, a while after it has risen')
+  assert.equal(phaseAt(0.2).burst, 0)
+  assert.equal(phaseAt(0.32).burst, 1)
+  assert.equal(phaseAt(0.32).appear, 0)
+  assert.equal(phaseAt(0.5).burst, 0)
+  assert.equal(phaseAt(0.72).predive, 1)
+  assert.equal(phaseAt(0.8).predive, 0)
+  for (let t = 0; t <= 1; t += 0.005) {
+    const p = phaseAt(t)
+    assert.ok(p.appear + p.burst + p.predive + p.sink <= 1 + 1e-9, `poses never overlap (t=${t.toFixed(3)})`)
+    if (p.burst > 0 || p.predive > 0) assert.equal(p.rise, 1, `burst and pre-dive only while fully up (t=${t.toFixed(3)})`)
+  }
+  assert.equal(MONSTER_ART.shark.looks[0].predive?.file, 'shark-turn')
+  assert.equal(MONSTER_ART.whale.looks[0].predive?.file, 'whale-turn')
+})
+
+test('live frames are paced a little past the granted interval, so the host never refuses one as early', () => {
+  assert.ok(paceMarginMs(66) >= 3 && paceMarginMs(66) <= 8)
+  assert.ok(paceMarginMs(200) > paceMarginMs(66))
+})
+
+test('a surfacing keeps one facing from start to end, even on a curve that swings past north or south', () => {
+  assert.equal(facingOf([[0, 0], [50, 40], [100, 0]]), 1)
+  assert.equal(facingOf([[100, 0], [50, 40], [0, 0]]), -1)
+  // This curve heads east, then back west, and ends a little east of its start.
+  const swing: Path = [[0, 0], [100, 50], [10, 100]]
+  assert.ok(Math.cos(headingAt(swing, 0.1)) > 0 && Math.cos(headingAt(swing, 0.9)) < 0)
+  assert.equal(facingOf(swing), 1)
+})
+
+test('poses change in a quick cut, never a slow blend that shows two half-clear monsters', () => {
+  for (const at of [0.27, 0.38, 0.66, 0.76]) {
+    const before = phaseAt(at - POSE_CUT), after = phaseAt(at + POSE_CUT)
+    const changed = (['appear', 'burst', 'predive', 'sink'] as const).reduce((n, k) => n + Math.abs(after[k] - before[k]), 0)
+    assert.ok(changed >= 1, `a pose changes fully within ${POSE_CUT * 2} around t=${at}`)
+  }
+  assert.ok(POSE_CUT * MONSTER.durationMs <= 150, 'a cut takes under about two frames')
+})
+
+test('every monster dives before it sinks: the diving pose takes over while still up', () => {
+  for (const kind of MONSTER_KINDS) for (const look of MONSTER_ART[kind].looks) assert.ok(look.sink, `${kind} has a diving pose`)
+  assert.equal(phaseAt(0.5).sink, 0)
+  assert.equal(phaseAt(0.85).sink, 1)
+  for (let t = 0; t <= 1; t += 0.01) {
+    const p = phaseAt(t)
+    assert.ok(p.appear === 0 || p.sink === 0, `surfacing and diving never overlap (t=${t.toFixed(2)})`)
+    if (p.sink > 0 && p.sink < 1) assert.equal(p.rise, 1, `it turns to dive while fully up (t=${t.toFixed(2)})`)
+  }
+})
+
+test('a surfacing rises, swims and sinks, with a ripple where it surfaces and where it sinks', () => {
+  const start = phaseAt(0), mid = phaseAt(0.5), end = phaseAt(1)
+  assert.equal(start.rise, 0)
+  assert.equal(mid.rise, 1)
+  assert.equal(end.rise, 0)
+  assert.ok(start.s < mid.s && mid.s < end.s)
+  assert.deepEqual(start.ripples, [{ at: 0, p: 0 }])
+  assert.deepEqual(mid.ripples, [])
+  assert.deepEqual(end.ripples, [{ at: 1, p: 1 }])
+  for (let t = 0; t <= 1; t += 0.01) {
+    const p = phaseAt(t)
+    assert.ok(p.rise >= 0 && p.rise <= 1 && p.s >= 0 && p.s <= 1)
+  }
+})
+
+test('random paths bend, keep their length and stay inside the view with a margin', () => {
+  const rand = rng(42)
+  const [w, h] = [1200, 800]
+  for (let i = 0; i < 200; i++) {
+    const path = randomPath(rand, w, h)!
+    assert.ok(path)
+    const [a, , b] = path
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+    assert.ok(len >= MONSTER.minPathPx - 1e-6 && len <= MONSTER.maxPathPx + 1e-6, `length ${len}`)
+    for (const [x, y] of [a, b]) assert.ok(x >= MONSTER.marginPx && x <= w - MONSTER.marginPx && y >= MONSTER.marginPx && y <= h - MONSTER.marginPx)
+    // The middle of the curve is off the straight line: it bends.
+    const [mx, my] = pointAt(path, 0.5)
+    const off = Math.abs((b[0] - a[0]) * (a[1] - my) - (a[0] - mx) * (b[1] - a[1])) / len
+    assert.ok(off > 0.05 * len, `bend ${off}`)
+  }
+  assert.equal(randomPath(rand, 200, 150), null)
+  const pts = samplePath(randomPath(rand, w, h)!)
+  assert.equal(pts.length, MONSTER.samples)
+})
+
+test('image px and lon/lat convert both ways through the request box', () => {
+  // A 1000 x 500 CSS px view at pixel ratio 2 around the Florida Keys.
+  const box = { extent: [-9_000_000, 2_800_000, -8_980_000, 2_810_000] as [number, number, number, number], resolution: 10, pixelRatio: 2 }
+  for (const p of [[0, 0], [500, 250], [1000, 500], [123.4, 456.7]] as Pt[]) {
+    const back = lonLatToCss(box, cssToLonLat(box, p))
+    assert.ok(Math.abs(back[0] - p[0]) < 1e-6 && Math.abs(back[1] - p[1]) < 1e-6, `${p} → ${back}`)
+  }
+  const [lon, lat] = cssToLonLat(box, [0, 0])
+  assert.ok(lon < -80 && lon > -81.2 && lat > 24 && lat < 26)
+})
+
+test('the water check takes the chart zoom nearest the view, and the clearance at that zoom', () => {
+  const c = MONSTER.clearancePx
+  assert.deepEqual(waterQuery(12, 9, 13), { z: 12, r: c })
+  assert.deepEqual(waterQuery(13.6, 9, 13), { z: 13, r: Math.round(c * 2 ** -0.6) })
+  assert.deepEqual(waterQuery(9.5, 11, 13), { z: 11, r: Math.round(c * 2 ** 1.5) })
+  assert.equal(waterQuery(5, 11, 13), null)
+})
+
+test('water check points round-trip, and bad lists are refused', () => {
+  const pts: Pt[] = [[-81.36, 24.67], [5.3, 53.2]]
+  assert.deepEqual(parsePoints(formatPoints(pts)), pts)
+  for (const bad of ['', '1', '1,2,3', 'a,b', '200,1', '1,89', Array(WATER_MAX_POINTS + 1).fill('1,1').join(';')]) assert.equal(parsePoints(bad), null, bad)
+})
+
+test('an empty source is open sea inside the chart, and nothing outside it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pirate-test-'))
+  const file = join(dir, 'source.mbtiles')
+  new MBTiles(file).close()
+  const blocks: Block[] = [[600, 800], [601, 800], [600, 801], [601, 801]] // at snapZoom 12
+  const probe = new WaterProbe(file, { blocks, minzoom: 12, maxzoom: 12 })
+  try {
+    const mid: Pt = [tileXToLon(601, 12), tileYToLat(801, 12)]
+    assert.ok(probe.isOpen(12, mid, 30))
+    // Too close to the chart's edge for the clearance, or outside it.
+    assert.ok(!probe.isOpen(12, [tileXToLon(600.05, 12), tileYToLat(801, 12)], 30))
+    assert.ok(!probe.isOpen(12, [tileXToLon(605, 12), tileYToLat(801, 12)], 30))
+    // Not one of the chart's zooms.
+    assert.ok(!probe.isOpen(13, mid, 30))
+  } finally {
+    probe.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('on a real chart, land and the shore are not open water, and open sea is', () => {
+  const db = new DatabaseSync(FIXTURE, { readOnly: true })
+  const meta = JSON.parse((db.prepare("SELECT value FROM metadata WHERE name = 'plan'").get() as { value: string }).value)
+  db.close()
+  const plan = planFromTiles(meta.tiles, meta.minzoom, meta.maxzoom)
+  const probe = new WaterProbe(FIXTURE, plan)
+  try {
+    const { x0, y0, x1, y1 } = plan.zooms[0].render.bbox
+    let open = 0, closed = 0
+    for (let y = y0 * TILE_PX; y <= (y1 + 1) * TILE_PX; y += 8)
+      for (let x = x0 * TILE_PX; x <= (x1 + 1) * TILE_PX; x += 8) {
+        if (probe.isOpen(12, [tileXToLon(x / TILE_PX, 12), tileYToLat(y / TILE_PX, 12)], 4)) open++
+        else closed++
+      }
+    // Big Pine Key: both islands and open water in view.
+    assert.ok(open > 0, 'some open water')
+    assert.ok(closed > open / 10, 'some land or shore')
+  } finally {
+    probe.close()
+  }
+})

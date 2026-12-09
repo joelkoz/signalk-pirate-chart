@@ -290,7 +290,9 @@ parchment halo.
 - Fonts bundled under `assets/fonts/` with their OFL licence files: IM Fell
   English (names), IM Fell English SC (sea names), IM Fell DW Pica Italic
   (islands, bays). No system fonts.
-- Sprites are vector paths in code (compass rose, palm).
+- Sprites are vector paths in code (compass rose, palm). The sea monster
+  overlay's painted pictures (§12.7) are not part of the chart and are the one
+  raster exception.
 
 ### 6.8 Off the main thread
 
@@ -346,6 +348,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols` | read | the symbol catalog by group, for the configuration page (§10) |
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
+| GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -366,6 +369,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
+| `seaMonster` | `true` | let the sea monster overlay surface (§12.7); the runtime reads it every turn, so no reload is needed |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -711,6 +715,106 @@ pictures' sizes; the setting; the manifest. The test's fake host hard-codes
 Freeboard-SK's padding (10 %, 5°) rather than reading `HOST_PAD`, so a change
 on either side shows.
 
+### 12.7 Sea monster overlay (Plotter Extensions)
+
+Now and then a sea monster surfaces in the open water of a shown pirate chart,
+picked at random each time: a sea serpent, a kraken (with a rum bottle or a
+tricorn), a whale (spout and Jolly Roger) or a shark (eyepatch and earring).
+It is an animated **image overlay** (`overlays.image`, `overlays.animated`)
+drawn by a **background runtime** (`background.iframe`),
+`web/sea-monster.html`, served at `/signalk-pirate-chart/sea-monster.html`.
+These capabilities are `optional` in the manifest: a host without them still
+gets the Pirate Mode widget, just no monster. The rules and the art catalog
+live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
+
+- **Art.** Painted pictures in `assets/monsters/*.webp` (transparent, facing
+  right, ~400 px wide, under 120 KB each), listed in `MONSTER_ART` with their
+  size and **water line**, the row where the body meets the water. A kind has
+  one or more looks (the kraken's bottle or hat, picked at random); a look has
+  optionally a surfacing pose (the shark's fins, the serpent roaring, the
+  whale's back like an island, the kraken's arms coming up from its
+  whirlpool), optionally a burst pose (the shark low in the water, before it swims lunging), the pose it swims
+  in, optionally a pre-dive pose (the shark banking, the whale rolling
+  head-down), and optionally a diving pose (a tail, fluke or arms going under; all four have
+  one, the kraken's whirlpool picture serving as both its surfacing and its
+  diving pose). The pictures are AI-generated (Google Gemini) and supplied by the
+  contributor for this project; they are the one exception to code-drawn art
+  (§6.7), since the overlay is not part of the chart tiles.
+- **Drawing.** Each picture is split at its water line. The body above it
+  rises out of the sea, clipped at the line, with a gentle bob and rock; it
+  runs 10 image px past the line, under the painted water, so no seam opens.
+  The painted water below the line stays put and fades in. It rises in its
+  surfacing pose and holds it until 27% of the surfacing (well after it is
+  up), then changes to its swimming pose; one with a burst pose shows that
+  first, until 38%. From 66% one with a pre-dive pose shows it; at 76%,
+  still fully up, it changes to its diving pose, the pose that slides
+  under. Each change of pose is a cut of about 0.1 s (`POSE_CUT`), never a
+  slow blend, which would show two half-clear monsters on top of each
+  other; only the painted water under the poses blends, over about 0.8 s
+  (`WATER_BLEND`). A surfacing faces one way
+  throughout: mirrored if its path ends west of where it starts, never
+  flipped mid-swim, even where the curve swings past north or south. Each kind has a
+  width on screen (130–150 CSS px), whatever the zoom.
+
+- **When.** Every 30–90 s (uniform), while the overlay is visible and not
+  suspended and the `seaMonster` setting (§10, a switch on the Configuration
+  page) is on. The runtime reads the settings before each surfacing; if it
+  can't (e.g. not signed in), it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
+  along its path, and sinks and fades out (last 20%). A ripple ring spreads
+  as it surfaces and as it sinks, centred under the visible body of the
+  pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
+  with it.
+- **Where.** Only over the topmost **shown** pirate chart that overlaps the
+  view, so it follows Pirate Mode and the host's chart list without its own
+  switch. The path is a quadratic Bézier, 160–260 CSS px long, bent sideways,
+  kept 70 px inside the view; on a rotated map, inside the part of the image
+  that is on screen at any angle. Six candidate paths are tried per surfacing
+  with **one** water check for all their points (7 per path); the first path
+  that is open water all along is used, and with none it skips this turn.
+  Without its pictures (failed to load) it never surfaces.
+- **Open water** means what the chart shows: the point is in the chart's
+  ocean polygons at the chart zoom nearest the view, with no coastline within
+  50 CSS px (about half a monster) (in world px at that zoom), and the whole box lies inside the
+  drawn chart. The server answers from the chart set's cached source tiles
+  (`src/water.ts`, the renderer's own geometry) and never fetches; it only
+  answers for a `ready` chart, and drops its open file when the chart is
+  re-rendered, edited, deleted or the plugin stops. It does not check when
+  the view is so far from the chart's zooms that the clearance would exceed
+  256 world px.
+- **Frames.** The host asks with `overlay.request`; the runtime answers every
+  request (an empty image between surfacings) and during a surfacing sends
+  live frames, one in flight, at the host's granted `liveInterval` but never
+  faster than its own `preferredLiveInterval` of 66 ms. The host refuses a
+  live frame that comes sooner than that interval after the last one it
+  took, so the runtime paces from the last accepted frame plus a small
+  margin (8% of the interval, at least 3 ms) and retries a refused frame
+  after 8 ms; it logs the frame rate it got after each surfacing. The empty
+  frame that ends a surfacing is paced and retried the same way, so the last
+  frame never stays up. The path is kept in
+  lon/lat, so the monster stays put on the map while the view moves. Hidden
+  or suspended, it stops at once and drops its canvas.
+- **Not navigation data.** It is decoration in the overlay band above the
+  charts, which the host keeps below vessels, AIS targets and alarms; the
+  user can hide or fade it from the host's layer controls.
+
+Tests: the setting's default and update; all four monsters picked about
+equally, and every look of the kraken; every catalog picture is a WebP of
+its stated size with its water line in the lower half and its body
+inside it, and every file is in
+the catalog; it rises in its surfacing pose (the shark fins first, the
+serpent roaring, the whale back first, the kraken arms first); a burst pose
+follows the surfacing pose, and a pre-dive pose comes right before the
+dive, both only while fully up, and no two poses overlap; poses change in
+a cut of under two frames; live frames are paced
+past the granted interval; a surfacing keeps one facing, from where it
+starts to where it ends, even on a curve that swings past north or south;
+every monster has a diving pose, which takes over while still up and never
+overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
+keep their length and margin and bend; px ↔ lon/lat through a request box;
+the check zoom and clearance; the points format; the water check on an
+all-ocean source (open inside, closed near the edge, outside and at another
+zoom) and on the real fixture (both open water and land); the manifest.
+
 ## 13. Non-goals (v1)
 
 - Placement from Signal K waypoints. **Planned v2:** templates
@@ -742,6 +846,7 @@ Unit (`node --test`):
   side of each shared edge. Anti-aliasing may round a few pixels differently
   (paths are built from neighbours in a different order); the test bounds it at
   ≤ 6/255 per channel and < 1% of edge pixels.
+- Sea monster: see §12.7.
 - Provider: lists only ready chart sets; tile route 200/404; atomic re-roll.
 - Edit: growing an area fetches only the new source tiles; shrinking fetches
   nothing and prunes the cache; the seed is kept. Reopening a chart's bounds
