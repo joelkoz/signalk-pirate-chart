@@ -810,7 +810,7 @@ image; a path picked on screen comes back onto the screen once a host
 padding and turning its image as Freeboard-SK does shows it, at any rotation;
 every monster has a diving pose, which takes over while still up and never
 overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
-keep their length and margin and bend; px ↔ lon/lat through a request box;
+keep their length and margin and bend, also on a narrow portrait screen; px ↔ lon/lat through a request box;
 the check zoom and clearance; the points format; the water check on an
 all-ocean source (open inside, closed near the edge, outside and at another
 zoom) and on the real fixture (both open water and land); the manifest

@@ -105,7 +105,12 @@ export function overlaySwitch(
       if (next && !(await ready())) next = false
       if (next === wanted) return
       wanted = next
-      await runtime?.changed(next)
+      try {
+        await runtime?.changed(next)
+      } catch (e) {
+        // Still show or hide it: a failed last frame must not keep a switched-off overlay on screen.
+        console.warn(`${label}: could not update the overlay`, e)
+      }
       try {
         await client.overlays.setVisibility([overlayId], next)
       } catch (e) {

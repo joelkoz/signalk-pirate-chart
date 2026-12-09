@@ -173,7 +173,8 @@ export const samplePath = (path: Path, n: number = MONSTER.samples): Pt[] =>
  */
 export function randomPath(rand: Rand, width: number, height: number): Path | null {
   const m = MONSTER.marginPx
-  if (width < 2 * m + MONSTER.minPathPx || height < 2 * m + MONSTER.minPathPx / 2) return null
+  // Too small only when no heading fits: a narrow portrait screen still takes an upright path.
+  if (Math.min(width, height) < 2 * m + 1 || Math.max(width, height) < 2 * m + MONSTER.minPathPx) return null
   for (let tries = 0; tries < 20; tries++) {
     const a: Pt = [m + rand() * (width - 2 * m), m + rand() * (height - 2 * m)]
     const len = MONSTER.minPathPx + rand() * (MONSTER.maxPathPx - MONSTER.minPathPx)

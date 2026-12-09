@@ -104,7 +104,14 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
   const result = sending.then(async (): Promise<Sent> => {
     const req = answering ?? request
     if (!req || !shown || (answering && !context?.wanted())) return 'skipped'
-    const image = frame(req)
+    let image: ImageBitmap
+    try {
+      image = frame(req)
+    } catch (e) {
+      // Never leave the queue failed: the next frame must still go.
+      console.warn('sea-monster: frame not drawn', e)
+      return 'refused'
+    }
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
       return r.accepted ? 'accepted' : r.reason === 'overlays.throttled' ? 'throttled' : 'refused'
@@ -233,23 +240,29 @@ async function animate(client: ExtensionClient): Promise<void> {
 
 /** The next surfacing's timer; runs only while the monster is wanted. */
 let timer: ReturnType<typeof setTimeout> | undefined
+/** Counts each switch on or off: a surfacing planned before one is dropped. */
+let generation = 0
 
 function schedule(client: ExtensionClient): void {
   clearTimeout(timer)
   timer = setTimeout(() => {
     void (async () => {
       const req = request
+      const gen = generation
       if (req && active() && !surfacing) {
         try {
-          surfacing = await plan(req)
+          const planned = await plan(req)
+          // Switched off (and maybe on again) while planning: that switch owns the monster now.
+          if (gen !== generation) return
+          surfacing = planned
           if (surfacing && active()) await animate(client)
         } catch (e) {
           console.warn('sea-monster: could not surface', e)
         } finally {
-          surfacing = undefined
+          if (gen === generation) surfacing = undefined
         }
       }
-      if (context?.wanted()) schedule(client)
+      if (gen === generation && context?.wanted()) schedule(client)
     })()
   }, nextDelayMs(Math.random))
 }
@@ -258,6 +271,7 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
   context = rt
   return {
     changed: async (wanted) => {
+      generation++
       if (wanted) {
         schedule(client)
         return

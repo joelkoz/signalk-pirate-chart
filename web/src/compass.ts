@@ -91,7 +91,14 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): void {
   sending = sending.then(async () => {
     const req = answering ?? request
     if (!req || !shown || (answering && !context.wanted())) return
-    const image = frame(req)
+    let image: ImageBitmap
+    try {
+      image = frame(req)
+    } catch (e) {
+      // Never leave the queue failed: the next frame must still go.
+      console.warn('compass: frame not drawn', e)
+      return
+    }
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
       if (r.accepted || answering) return

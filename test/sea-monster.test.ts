@@ -200,6 +200,17 @@ test('random paths bend, keep their length and stay inside the view with a margi
     assert.ok(off > 0.05 * len, `bend ${off}`)
   }
   assert.equal(randomPath(rand, 200, 150), null)
+  // A narrow portrait screen still takes a path, running up or down it
+  // (only steep headings fit, so now and then a try finds none: a surfacing
+  // tries several).
+  let found = 0
+  for (let i = 0; i < 50; i++) {
+    const path = randomPath(rand, 280, 600)
+    if (!path) continue
+    found++
+    for (const [x, y] of [path[0], path[2]]) assert.ok(x >= MONSTER.marginPx && x <= 280 - MONSTER.marginPx && y >= MONSTER.marginPx && y <= 600 - MONSTER.marginPx)
+  }
+  assert.ok(found >= 40, `${found} of 50 tries on 280×600 found a path`)
   const pts = samplePath(randomPath(rand, w, h)!)
   assert.equal(pts.length, MONSTER.samples)
 })
