@@ -40,6 +40,19 @@ export const getSettings = () => call<PluginSettings>('GET', '/settings')
 export const saveSettings = (s: Partial<PluginSettings>) => call<PluginSettings>('PUT', '/settings', s)
 export const getSymbolGroups = () => call<SymbolGroupInfo[]>('GET', '/symbols')
 
+/** The boat's position, if the server has one (and lets this user read it). */
+export async function vesselPosition(): Promise<{ latitude: number; longitude: number } | undefined> {
+  try {
+    const res = await fetch('/signalk/v1/api/vessels/self/navigation/position', { credentials: 'same-origin' })
+    if (!res.ok) return undefined
+    const { value } = (await res.json()) as { value?: { latitude?: unknown; longitude?: unknown } }
+    const { latitude, longitude } = value ?? {}
+    return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude: latitude as number, longitude: longitude as number } : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export interface LoginStatus {
   status: 'loggedIn' | 'notLoggedIn'
   userLevel?: string

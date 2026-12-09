@@ -151,8 +151,9 @@ charts-provider-simple's area pickers.
   so the unchanged part draws the same, and the old chart keeps being served
   until the new one is swapped in.
 - **New chart set:** a world map with the `snapZoom` grid drawn, name, min/max
-  zoom selectors (defaults 9 / 13), budget meter (§4.3), Create. Picking the
-  area (Joel, 2026-12-04):
+  zoom selectors (defaults 9 / 13), budget meter (§4.3), Create. The map opens
+  on the boat's position (`navigation.position`), or on a fixed default view if
+  the server has none. Picking the area (Joel, 2026-12-04):
   - **Click** a grid square to add or remove it. Click-and-drag pans the map.
   - **Select area** switches the next drag from panning to a selection
     rectangle; every square it touches is added. Then the map pans again.

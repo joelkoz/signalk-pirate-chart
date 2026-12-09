@@ -21,9 +21,12 @@ import {
   type ChartPlan,
   type LonLatRect
 } from '../../src/shared/grid'
+import { vesselPosition } from './api'
 
 const DEFAULT_MIN = 9
 const DEFAULT_MAX = 13
+/** A new chart's map opens on the boat at this zoom, close enough to click squares. */
+const VESSEL_ZOOM = 10
 const MAX_GRID_LINES = 160
 /** Squares smaller than this on screen are too small to click. */
 const MIN_BLOCK_PX = 8
@@ -289,6 +292,15 @@ export function openSelector(
   if (editing) {
     const [w, s, e, n] = editing.bounds
     map.fitBounds([[s, w], [n, e]], { padding: [30, 30] })
+  } else {
+    // The position arrives later: leave the map alone if the user got there first.
+    let touched = false
+    const touch = (): void => void (touched = true)
+    map.once('movestart zoomstart click unload', touch)
+    drawBtn.addEventListener('click', touch, { once: true })
+    void vesselPosition().then((p) => {
+      if (p && !touched) map.setView([p.latitude, p.longitude], VESSEL_ZOOM)
+    })
   }
   refresh()
 }

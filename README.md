@@ -17,7 +17,8 @@ guests can follow where you are and where you're going.
 2. Open it from the server's **Webapps** page. You need to sign in as an
    administrator to make charts or change settings; other users can see the
    list.
-3. Press **New pirate chart**, give it a name and choose the zoom range. Then
+3. Press **New pirate chart**, give it a name and choose the zoom range. The
+   map opens on your boat's position, if the server has one. Then
    pick the area as squares of the grid drawn on the map: click a square to
    add or remove it, or press **Select area** and drag a rectangle to add many
    at once (**Clear all** starts over). The area can be any shape, so you can
