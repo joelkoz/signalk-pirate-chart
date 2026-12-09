@@ -25,7 +25,7 @@ export interface RenderSpec {
 const RIPPLES: Record<0 | 1 | 2, number[]> = { 2: [4, 9, 15, 22, 30], 1: [4, 9, 15], 0: [4] }
 const RIPPLE_DISTANCES = [30, 22, 15, 9, 4]
 const GEOMETRY_CACHE_LIMIT = 400
-// Compass roses: one 420 px cell in five or so at z <= 10. Ships and sea
+// Compass roses: about one 420 px cell in eight, at every zoom. Ships and sea
 // monsters are not drawn into the chart; Freeboard-SK draws them from the
 // fantasy symbols (AIS targets, waypoints, notes) instead.
 const COMPASS_CELL_PX = 420
@@ -36,7 +36,6 @@ const COMPASS_CLEARANCE = 62
 const PALM_CELL_PX = 30
 const PALM_CHANCE = 0.4
 const PALM_MIN_ZOOM = 11
-const COMPASS_MAX_ZOOM = 10
 const LABEL_LAYERS = new Set(['place', 'water_name'])
 const WATER_LAYER = new Set(['water'])
 
@@ -139,7 +138,7 @@ export class TileRenderer {
 
     const labels = this.labels(z)
     if (z >= PALM_MIN_ZOOM) this.drawPalms(ctx, z, ox, oy, W)
-    if (z <= COMPASS_MAX_ZOOM) this.drawCompassRoses(ctx, z, ox, oy, W, labels)
+    for (const [wx, wy] of this.compassSpots(z, ox, oy, W, labels)) S.compass(ctx, wx - ox, wy - oy, 46)
     for (const lb of labels) {
       if (lb.box[2] < ox || lb.box[0] > ox + W || lb.box[3] < oy || lb.box[1] > oy + W) continue
       drawLabel(ctx, lb, ox, oy)
@@ -162,10 +161,12 @@ export class TileRenderer {
     return inOcean(this.rings(z, Math.floor(wx / TILE_PX), Math.floor(wy / TILE_PX)), wx, wy)
   }
 
-  private drawCompassRoses(ctx: SKRSContext2D, z: number, ox: number, oy: number, W: number, labels: Label[]): void {
+  /** World-px centres of the compass roses that reach the padded canvas at (ox, oy), W px wide. */
+  compassSpots(z: number, ox: number, oy: number, W: number, labels: Label[] = this.labels(z)): [number, number][] {
     const seed = this.spec.seed
     const render = this.zoomRange.get(z)!.render
     const C = COMPASS_CELL_PX, c = COMPASS_CLEARANCE
+    const spots: [number, number][] = []
     for (let cy = Math.floor((oy - COMPASS_REACH_PX) / C); cy <= Math.floor((oy + W + COMPASS_REACH_PX) / C); cy++) {
       for (let cx = Math.floor((ox - COMPASS_REACH_PX) / C); cx <= Math.floor((ox + W + COMPASS_REACH_PX) / C); cx++) {
         if (hash(cx, cy, 1000 + z, seed) < COMPASS_EMPTY) continue
@@ -177,9 +178,10 @@ export class TileRenderer {
         if (labels.some((lb) => wx + c > lb.box[0] && wx - c < lb.box[2] && wy + c > lb.box[1] && wy - c < lb.box[3])) continue
         const near = this.ringsInBox(z, wx - c, wy - c, wx + c, wy + c)
         if (!near || coastInBox(near, wx - c, wy - c, wx + c, wy + c) || !this.isOcean(z, wx, wy)) continue
-        S.compass(ctx, wx - ox, wy - oy, 46)
+        spots.push([wx, wy])
       }
     }
+    return spots
   }
 
   private drawPalms(ctx: SKRSContext2D, z: number, ox: number, oy: number, W: number): void {

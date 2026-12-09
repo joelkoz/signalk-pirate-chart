@@ -247,9 +247,11 @@ Land = the canvas minus ocean. Coastline = the non-artificial ocean edges.
 
 ### 6.4 Decorations (v1: random)
 
-Compass roses only, at z ≤ 10. A grid of 420 px cells in world px per zoom;
-each cell rolls from `hash(cell, zoom, seed)` and about one in five gets a
-compass rose at a hashed spot inside the cell. A candidate is kept only if
+Compass roses only, at every zoom, so a chart viewed close in still has them.
+A grid of 420 px cells in world px per zoom; each cell rolls from
+`hash(cell, zoom, seed)` and about one in eight gets a compass rose at a
+hashed spot inside the cell, so roses stay equally sparse on screen at any
+zoom. A candidate is kept only if
 its clearance box holds no land and no label, and it lies inside the chart
 set's bounds.
 
@@ -633,6 +635,8 @@ Unit (`node --test`):
   most twice, a 4xx fails at once.
 - Geometry: clipping marks edges on the tile square as artificial; a polygon
   crossing two source tiles yields coastline with no artificial edges inked.
+- Decorations: compass roses are placed at a detail zoom (z12), and each
+  lies wholly inside the rendered tiles.
 - Determinism: same chart set + seed → byte-identical tiles; a new seed
   changes decorations only.
 - Seams: render adjacent output tiles on padded canvases and diff a band either

@@ -3,4 +3,4 @@ export const TILE_PX = 256
 export const PAD_PX = 48
 export const WEBP_QUALITY = 82
 /** Bump when the look of rendered tiles changes, so chart sets know they are stale. */
-export const STYLE_VERSION = 2
+export const STYLE_VERSION = 3
