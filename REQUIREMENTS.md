@@ -705,7 +705,7 @@ on either side shows.
 Now and then a sea monster surfaces in the open water of a shown pirate chart,
 picked at random each time: a sea serpent, a kraken (with a rum bottle or a
 tricorn), a whale (spout and Jolly Roger) or a shark (eyepatch and earring).
-It is an animated **image overlay** (`overlays.image`, `overlays.animated`)
+It is an animated **image overlay** (`overlays.image`, with live frames)
 drawn by the plugin's one overlay runtime (`background.iframe`, §12.8).
 These capabilities are `optional` in the manifest: a host without them still
 gets the Pirate Mode widget, just no monster. The rules and the art catalog
@@ -749,8 +749,15 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
 - **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
   on and the `seaMonster` setting (§10, a switch on the Configuration page)
   is on, and the host shows the overlay (visible, not suspended); otherwise
-  its layer is hidden and costs nothing (§12.8). Hidden it also gives up the
-  host's single animated slot (Freeboard-SK animates one overlay at a time).
+  its layer is hidden and costs nothing (§12.8). Its `preferredLiveInterval`
+  (66 ms) makes it the host's one animated overlay (Freeboard-SK animates one
+  at a time, `MAX_ANIMATED_OVERLAYS`) whenever it is shown: all of a Pirate
+  Mode session with the setting on, not only while it surfaces, since
+  hiding it between surfacings would save the host's config each time. It
+  also takes an active-overlay slot beside the compass's (two of the four).
+  That is by choice: Pirate Mode is a view for guests, where wind particles
+  or currents animating under a sea serpent are not needed. Hidden (Pirate
+  Mode or the setting off) it gives both slots back.
   Turning off stops a surfacing and sends one empty live frame. The
   monster's code loads the first time it is wanted, its surfacing timer runs
   only while it is wanted, and a look's pictures load the first time that
@@ -790,7 +797,11 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   of six paths needs about 20 tiles; the runtime drops candidate paths until
   its check fits, which matters only when the view is well below the chart's
   zooms.
-- **Frames.** The host asks with `overlay.request`; while wanted the runtime
+- **Frames.** The overlay asks for density 1 (`preferredPixelRatio`): every
+  frame covers the whole padded viewport at 15 fps for a monster about 150
+  px wide, and painted art loses little at density 1, while a high-density
+  screen draws and sends a quarter of the pixels.
+  The host asks with `overlay.request`; while wanted the runtime
   answers every request (an empty image between surfacings) and during a surfacing sends
   live frames, one in flight, at the host's granted `liveInterval` but never
   faster than its own `preferredLiveInterval` of 66 ms. The host refuses a
@@ -839,7 +850,7 @@ clearance or point list and above the tile cap, all without opening the
 source tiles; a screen of six paths fits the cap); the water check on an
 all-ocean source (open inside, closed near the edge, outside and at another
 zoom) and on the real fixture (both open water and land); the manifest
-(declared hidden).
+(declared hidden, density 1, no `overlays.animated`).
 
 ### 12.8 The overlays' runtime, and what it costs when off
 
@@ -876,6 +887,10 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
   while one runs runs once more after it, so the last event of a Pirate Mode
   tap is not missed. One subscription per event serves both overlays (the
   host delivers an event once per subscription).
+- **While on.** A shown overlay holds a host slot for as long as it is
+  shown: each takes one of the host's four active-overlay slots, and the
+  sea monster is also the host's one animated overlay, for all of a Pirate
+  Mode session with its setting on (§12.7), not only while it surfaces.
 - **What remains.** The hidden page itself loads in every client of a host
   that runs background iframes; the manifest cannot make that conditional.
   With Pirate Mode off that page makes one host-local call a minute; with

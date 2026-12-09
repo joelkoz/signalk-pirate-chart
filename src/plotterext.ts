@@ -15,7 +15,7 @@ export function plotterManifest(version: string): Record<string, unknown> {
     requires: ['widgets', 'charts'],
     // A host without these still gets the widget; it just has no sea monster or compass.
     // map: the map.view event lets the compass follow the view between frame requests.
-    optional: ['display', 'background.iframe', 'overlays.image', 'overlays.animated', 'map'],
+    optional: ['display', 'background.iframe', 'overlays.image', 'map'],
     widgets: [{ id: 'pirate-mode', title: 'Pirate Mode', type: 'iframe', url: WIDGET_URL, size: '1x1' }],
     // One runtime draws both overlays: a client loads one hidden page, and
     // each overlay's code only once it is wanted.
@@ -29,10 +29,15 @@ export function plotterManifest(version: string): Record<string, unknown> {
         band: 'aboveCharts',
         // Hidden until Pirate Mode is on, as the compass: with Pirate Mode off
         // the host asks for no frames and it keeps neither an active nor the
-        // animated slot.
+        // animated slot. While shown (all of a Pirate Mode session, not only
+        // while it surfaces) it is the host's one animated overlay, and takes
+        // an active slot beside the compass.
         visible: false,
         opacity: 1,
-        preferredLiveInterval: MONSTER.liveIntervalMs
+        preferredLiveInterval: MONSTER.liveIntervalMs,
+        // Painted art at 15 fps over the whole padded viewport: density 1 is
+        // a quarter of the pixels on a high-density screen, at little cost.
+        preferredPixelRatio: 1
       },
       {
         id: 'pirate-compass',

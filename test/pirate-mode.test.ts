@@ -48,7 +48,9 @@ test('the manifest offers one 1x1 Pirate Mode widget that needs widgets and char
 
 test('the sea monster is an optional animated image overlay drawn by the one background runtime', () => {
   const m = plotterManifest('1.2.3') as { optional: string[]; background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
-  for (const cap of ['background.iframe', 'overlays.image', 'overlays.animated']) assert.ok(m.optional.includes(cap), cap)
+  for (const cap of ['background.iframe', 'overlays.image', 'map']) assert.ok(m.optional.includes(cap), cap)
+  // Live frames are part of overlays.image; there is no animated capability.
+  assert.ok(!m.optional.includes('overlays.animated'))
   // One runtime for both overlays: one hidden page per client.
   assert.deepEqual(m.background, [{ id: 'pirate-overlays', title: 'Pirate overlays', type: 'iframe', url: OVERLAYS_RUNTIME_URL }])
   const o = m.overlays.find((x) => x.id === 'sea-monster')!
@@ -58,6 +60,8 @@ test('the sea monster is an optional animated image overlay drawn by the one bac
   // Hidden until Pirate Mode is on: the runtime shows it.
   assert.equal(o.visible, false)
   assert.ok(typeof o.preferredLiveInterval === 'number' && o.preferredLiveInterval >= 33)
+  // Painted art: a quarter of the pixels on a high-density screen.
+  assert.equal(o.preferredPixelRatio, 1)
 })
 
 test('the pirate compass is a plain (not animated) image overlay above routes, drawn by the one runtime', () => {
