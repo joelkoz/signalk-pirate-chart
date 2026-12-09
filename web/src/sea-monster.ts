@@ -23,6 +23,7 @@ import {
   boundsOverlap,
   cssToLonLat,
   facingOf,
+  facingNow,
   formatPoints,
   lonLatToCss,
   lookPoses,
@@ -54,7 +55,7 @@ interface Surfacing {
   look: MonsterLook
   /** Lon/lat, so it stays put on the map while the view moves. */
   path: Path
-  /** Which way it faces on screen, for the whole surfacing. */
+  /** Which way it faces on screen; turns only when a head-up turn turns its path around. */
   facing: 1 | -1
   start: number
 }
@@ -89,6 +90,8 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
     const now = performance.now()
     const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
     const css = surfacing.path.map((p) => lonLatToCss(box, p)) as Path
+    // A head-up turn mid-surfacing can turn the path around on screen.
+    surfacing.facing = facingNow(surfacing.facing, css, req.rotation)
     ctx.setTransform(req.pixelRatio, 0, 0, req.pixelRatio, 0, 0)
     drawMonster(ctx, images, surfacing.kind, surfacing.look, css, phaseAt((now - surfacing.start) / MONSTER.durationMs), now, {
       facing: surfacing.facing,

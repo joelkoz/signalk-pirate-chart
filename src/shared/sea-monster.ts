@@ -168,6 +168,21 @@ export function headingAt([a, c, b]: Path, s: number): number {
 export const facingOf = ([a, , b]: Path): 1 | -1 => (b[0] >= a[0] ? 1 : -1)
 
 /**
+ * The facing to draw with now, for a path in the north-up image (CSS px) on
+ * a map turned by `rotation` (radians clockwise): `facing` kept until the
+ * path runs the other way on screen by more than 30° past the vertical, so a
+ * head-up turn mid-surfacing never leaves it swimming backwards, and a path
+ * near the vertical does not flip on a small turn.
+ */
+export function facingNow(facing: 1 | -1, [a, , b]: Path, rotation: number): 1 | -1 {
+  const ix = b[0] - a[0]
+  const iy = b[1] - a[1]
+  // Screen x of the path's direction: the image turned clockwise by the rotation.
+  const sx = Math.cos(rotation) * ix - Math.sin(rotation) * iy
+  return sx * facing < -0.5 * Math.hypot(ix, iy) ? (-facing as 1 | -1) : facing
+}
+
+/**
  * How much later than the granted interval to send the next live frame, ms:
  * enough to absorb message-passing jitter, so the host never sees a frame
  * as early and drops it.

@@ -17,6 +17,7 @@ import {
   LivePacer,
   type Wait,
   facingOf,
+  facingNow,
   POSE_CUT,
   cssToLonLat,
   boundsOverlap,
@@ -418,4 +419,15 @@ test('chart and view boxes overlap also when one crosses the antimeridian', () =
   assert.ok(!boundsOverlap([179, 10, 180, 11], view))
   assert.ok(boundsOverlap([-80.5, 25, -80, 26], [-81, 24, -79, 27]))
   assert.ok(boundsOverlap([170, -20, -170, -10], view))
+})
+
+test('a head-up turn that turns the path around on screen turns the monster, a small one does not', () => {
+  const east: Path = [[0, 0], [50, -20], [100, 0]]
+  assert.equal(facingNow(1, east, 0), 1)
+  assert.equal(facingNow(1, east, Math.PI * 0.4), 1) // 72°: still not backwards enough
+  assert.equal(facingNow(1, east, Math.PI), -1) // upside down: it swims left on screen
+  // Near the vertical it keeps its facing either way.
+  const north: Path = [[0, 100], [5, 50], [0, 0]]
+  assert.equal(facingNow(1, north, 0.2), 1)
+  assert.equal(facingNow(-1, north, -0.2), -1)
 })

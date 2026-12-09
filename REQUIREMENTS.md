@@ -738,7 +738,9 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   (`WATER_BLEND`). A surfacing faces one way
   throughout: mirrored if its path ends left of where it starts **on
   screen** (on a rotated map that is not west), never flipped mid-swim, even
-  where the curve swings past the vertical. Each kind has a
+  where the curve swings past the vertical. Only a head-up turn that turns
+  the path around on screen (more than 30° past the vertical the other
+  way, `facingNow`) turns it, so it never swims backwards. Each kind has a
   width on screen (130–150 CSS px), whatever the zoom.
 - **Upright at any rotation.** The host turns the north-up image with the
   map, so the monster (and its ripple rings) is drawn turned back by the
@@ -837,7 +839,8 @@ for the view after three, so a host gliding after the vessel 90% of the time
 sees a few dozen refused frames per surfacing, not hundreds; a surfacing keeps one facing, from where it
 starts to where it ends, even on a curve that swings past the vertical; on a
 map turned upside down it faces the way it swims on screen, not in the
-image; a path picked on screen comes back onto the screen once a host
+image, and turns when a turn mid-surfacing turns its path around, not on a
+small one; a path picked on screen comes back onto the screen once a host
 padding and turning its image as Freeboard-SK does shows it, at any rotation;
 every monster has a diving pose, which takes over while still up and never
 overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
