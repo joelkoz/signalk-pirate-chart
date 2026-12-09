@@ -58,8 +58,9 @@ sign-in; other users' taps switch only the chart.
 While Pirate Mode is on, a pirate compass rose sits in the bottom-left corner
 of the chart and turns with it in head-up mode, with a pirate standing
 upright on top. It slides a little while you
-pan or zoom and settles back once the chart stops. Turn it off with **Pirate
-compass** on the Configuration page.
+pan or zoom and settles back once the chart stops, also while the chart
+follows your boat. With Pirate Mode off it stays hidden and costs nothing.
+Turn it off with **Pirate compass** on the Configuration page.
 
 ## Fantasy symbols (optional)
 

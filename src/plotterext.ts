@@ -13,8 +13,8 @@ export function plotterManifest(version: string): Record<string, unknown> {
     apiVersion: '1',
     requires: ['widgets', 'charts'],
     // A host without these still gets the widget; it just has no compass.
-    // overlays.animated lets a Pirate Mode change show at once, as a live frame.
-    optional: ['display', 'background.iframe', 'overlays.image', 'overlays.animated'],
+    // map: the map.view event lets the compass follow the view between frame requests.
+    optional: ['display', 'background.iframe', 'overlays.image', 'map'],
     widgets: [{ id: 'pirate-mode', title: 'Pirate Mode', type: 'iframe', url: WIDGET_URL, size: '1x1' }],
     background: [{ id: 'pirate-compass', title: 'Pirate compass', type: 'iframe', url: COMPASS_RUNTIME_URL }],
     overlays: [
@@ -25,7 +25,9 @@ export function plotterManifest(version: string): Record<string, unknown> {
         runtime: 'pirate-compass',
         // Above routes and waypoints, so they do not cover the rose.
         band: 'aboveResources',
-        visible: true,
+        // Hidden until Pirate Mode is on: the runtime shows and hides it, so
+        // with Pirate Mode off the host asks for no frames and keeps no slot.
+        visible: false,
         opacity: 1
       }
     ]

@@ -59,7 +59,7 @@ test('the pirate compass is an optional image overlay above routes, drawn by its
   const m = plotterManifest('1.2.3') as { optional: string[]; background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
   for (const cap of ['background.iframe', 'overlays.image']) assert.ok(m.optional.includes(cap), cap)
   assert.deepEqual(m.background, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'iframe', url: COMPASS_RUNTIME_URL }])
-  assert.deepEqual(m.overlays, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'image', runtime: 'pirate-compass', band: 'aboveResources', visible: true, opacity: 1 }])
+  assert.deepEqual(m.overlays, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'image', runtime: 'pirate-compass', band: 'aboveResources', visible: false, opacity: 1 }])
 })
 
 test('only a quick, still press is a tap; a hold opens the widget dialog', () => {

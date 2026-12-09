@@ -18,8 +18,10 @@ export const COMPASS = {
   pirateWidth: 1.6,
   /** How far the pirate's bottom (the cutlass) comes down over the rope, as a share of the radius. */
   pirateOverlap: 0.08,
-  /** How often the runtime re-reads whether it should show (settings, Pirate Mode). */
-  recheckMs: 10_000
+  /** How often the runtime re-reads whether it should show (Pirate Mode; the setting while it is on). */
+  recheckMs: 10_000,
+  /** A view change that moves the rose less than this (CSS px) sends no new frame. */
+  followPx: 2
 } as const
 
 /**
@@ -100,27 +102,79 @@ export function screenSize(v: CompassView, aspect = 16 / 10): Size {
 /** Whether `screenSize` read the width and height from the box itself (not from `aspect`). */
 export const clearAspect = (rotation: number): boolean => Math.abs(Math.cos(2 * rotation)) >= ILL_CONDITIONED
 
+/** Earth radius of EPSG:3857, in metres. */
+const EARTH_RADIUS = 6378137
+/** Width of one world in EPSG:3857 metres. */
+const WORLD_WIDTH = 2 * Math.PI * EARTH_RADIUS
+
+/** A `[lon, lat]` point (degrees) in EPSG:3857 metres, as the host's map uses them. */
+export function mercator([lon, lat]: [number, number]): [number, number] {
+  return [(lon * Math.PI * EARTH_RADIUS) / 180, EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))]
+}
+
+/**
+ * How far, in screen CSS px, a pan can move the view before the host asks for
+ * a new image: its padding, as `screenSize` takes it off, turned into screen
+ * axes. Inside it the host just moves the last image with the chart.
+ */
+export function panMargin(screen: Size, rotation: number): Size {
+  const c = Math.abs(Math.cos(rotation))
+  const s = Math.abs(Math.sin(rotation))
+  const bw = screen.w * c + screen.h * s
+  const bh = screen.w * s + screen.h * c
+  const swing = 0.5 * Math.hypot(bw, bh) * Math.sin(HOST_PAD.swingRad)
+  const px = Math.max(HOST_PAD.share * bw, swing)
+  const py = Math.max(HOST_PAD.share * bh, swing)
+  return { w: px * c + py * s, h: px * s + py * c }
+}
+
+/** Where the view is now, when that is not where the image was asked for. */
+export interface RoseOptions {
+  /**
+   * The view's centre now, in EPSG:3857 metres (from the host's `map.view`
+   * event); by default the image's centre, where the view was when the host
+   * asked for it.
+   */
+  center?: [number, number]
+  /**
+   * Set when the view's centre cannot be followed: the rose then sits further
+   * in by the host's pan margin, so a pan the host answers by moving the last
+   * image cannot carry it off screen.
+   */
+  panMargin?: boolean
+}
+
 /**
  * Where, in the image's CSS px (x right, y down, north up), the rose's centre
  * goes: `insetX` from the screen's left edge and `insetY` from its bottom.
- * The image's centre is the screen's centre; a screen offset turns by the map
- * rotation into the north-up image. Kept inside the image, so the rose is
- * always drawn whole.
+ * The screen's centre is the view's centre (the image's centre unless
+ * `center` says otherwise); a screen offset turns by the map rotation into the
+ * north-up image. Kept inside the image, so the rose is always drawn whole.
  */
-export function rosePosition(v: CompassView, screen: Size, r: number = COMPASS.radius): [number, number] {
+export function rosePosition(v: CompassView, screen: Size, r: number = COMPASS.radius, opts: RoseOptions = {}): [number, number] {
   const css = v.resolution * v.pixelRatio
   const ex = (v.extent[2] - v.extent[0]) / css
   const ey = (v.extent[3] - v.extent[1]) / css
+  // The view's centre from the image's centre, in image px (y down); x taken
+  // the short way round the world.
+  let sx = 0
+  let sy = 0
+  if (opts.center) {
+    const dx = opts.center[0] - (v.extent[0] + v.extent[2]) / 2
+    sx = (dx - WORLD_WIDTH * Math.round(dx / WORLD_WIDTH)) / css
+    sy = -(opts.center[1] - (v.extent[1] + v.extent[3]) / 2) / css
+  }
+  const margin = opts.panMargin ? panMargin(screen, v.rotation) : { w: 0, h: 0 }
   // Screen offset from the centre, y up (map convention).
-  const dx = -screen.w / 2 + COMPASS.insetX
-  const dy = -(screen.h / 2 - COMPASS.insetY)
+  const dx = -screen.w / 2 + COMPASS.insetX + margin.w
+  const dy = -(screen.h / 2 - COMPASS.insetY - margin.h)
   const cos = Math.cos(v.rotation)
   const sin = Math.sin(v.rotation)
   const mx = dx * cos - dy * sin
   const my = dx * sin + dy * cos
   const edge = r * 1.3
   const clamp = (x: number, max: number): number => Math.min(Math.max(x, Math.min(edge, max / 2)), Math.max(max - edge, max / 2))
-  return [clamp(ex / 2 + mx, ex), clamp(ey / 2 - my, ey)]
+  return [clamp(ex / 2 + sx + mx, ex), clamp(ey / 2 + sy - my, ey)]
 }
 
 /**
