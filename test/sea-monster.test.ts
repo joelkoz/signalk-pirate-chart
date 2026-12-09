@@ -14,6 +14,8 @@ import {
   monsterFiles,
   lookPoses,
   paceMarginMs,
+  LivePacer,
+  type Wait,
   facingOf,
   POSE_CUT,
   cssToLonLat,
@@ -336,4 +338,51 @@ test('on a real chart, land and the shore are not open water, and open sea is', 
   } finally {
     probe.close()
   }
+})
+
+test('after a refusal: one quick retry, then the granted interval, then a wait for the view', () => {
+  const p = new LivePacer(() => 66)
+  assert.equal(p.next('accepted', 1000), 66 + paceMarginMs(66))
+  assert.equal(p.next('throttled', 1080), MONSTER.retryMs)
+  assert.ok((p.next('throttled', 1090) as number) >= 66)
+  assert.equal(p.next('throttled', 1160), 'settle')
+  // A settle starts the count again, and a frame taken resets it.
+  assert.equal(p.next('throttled', 1500), MONSTER.retryMs)
+  p.next('accepted', 1510)
+  assert.equal(p.next('throttled', 1600), MONSTER.retryMs)
+  // Not a throttle (e.g. not shown): the interval, no quick retry.
+  assert.equal(p.next('refused', 1700), 66)
+})
+
+test('a host gliding after the vessel 90% of the time sees a few dozen refused frames per surfacing, not hundreds', () => {
+  // Freeboard-SK following the vessel: one position update a second, the
+  // view gliding for 90% of it, live frames refused while it moves and
+  // sooner than the interval after the last one taken; map.view on settling.
+  const live = 66
+  const glideEnd = (t: number): number => {
+    let e = Math.floor(t / 1000) * 1000 + 900
+    if (e <= t) e += 1000
+    return e
+  }
+  const moving = (t: number): boolean => t % 1000 < 900
+  const p = new LivePacer(() => live)
+  let t = 0
+  let lastTaken = -Infinity
+  let taken = 0
+  let refused = 0
+  let wait: Wait = 0
+  for (;;) {
+    t = wait === 'settle' ? Math.min(glideEnd(t), t + MONSTER.settleMaxMs) : t + wait
+    if (t >= MONSTER.durationMs) break
+    const ok = !moving(t) && t - lastTaken >= live
+    if (ok) {
+      lastTaken = t
+      taken++
+    } else refused++
+    wait = p.next(ok ? 'accepted' : 'throttled', t)
+  }
+  // An 8 ms retry until accepted would send about a thousand here.
+  assert.ok(refused <= 40, `refused ${refused}`)
+  // ...and it still gets the frames the still moments allow.
+  assert.ok(taken >= 9, `taken ${taken}`)
 })

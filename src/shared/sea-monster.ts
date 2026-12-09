@@ -26,8 +26,18 @@ export const MONSTER = {
   candidates: 6,
   /** The least time between animation frames it asks the host for, ms (15 fps). */
   liveIntervalMs: 66,
-  /** How soon to send again after the host refused a frame as too early, ms. */
-  retryMs: 8
+  /** How soon to try once more after the host refused a frame as too early, ms. */
+  retryMs: 8,
+  /**
+   * Refusals in a row after which it waits for the view to settle: the host
+   * refuses every live frame while the view moves, and following the vessel
+   * it glides for most of each position update.
+   */
+  settleAfter: 3,
+  /** The longest it waits for the view to settle, ms (no `map.view`, or none comes). */
+  settleMaxMs: 1_000,
+  /** Tries at the empty frame that ends a surfacing. */
+  clearTries: 10
 } as const
 
 export const MONSTER_KINDS = ['serpent', 'kraken', 'whale', 'shark'] as const
@@ -161,6 +171,44 @@ export const facingOf = ([a, , b]: Path): 1 | -1 => (b[0] >= a[0] ? 1 : -1)
  * as early and drops it.
  */
 export const paceMarginMs = (liveMs: number): number => Math.max(3, Math.round(liveMs * 0.08))
+
+/** What became of a live frame. */
+export type Sent = 'accepted' | 'throttled' | 'refused' | 'skipped'
+
+/** How long to wait before the next live frame, ms, or until the view settles. */
+export type Wait = number | 'settle'
+
+/**
+ * Paces live frames. After one the host took: its granted interval plus a
+ * small margin. After a throttle: one quick retry, then the interval, and
+ * after `MONSTER.settleAfter` in a row, wait for the view to settle (the
+ * host refuses every live frame while it moves, so retrying then only
+ * redraws and throws away full frames).
+ */
+export class LivePacer {
+  private last = -Infinity
+  private throttled = 0
+
+  constructor(private readonly liveMs: () => number) {}
+
+  /** The wait before the next frame, given what became of the last one at `now`. */
+  next(sent: Sent, now: number): Wait {
+    const live = this.liveMs()
+    if (sent === 'accepted') {
+      this.last = now
+      this.throttled = 0
+      return live + paceMarginMs(live)
+    }
+    if (sent !== 'throttled') return live
+    this.throttled++
+    if (this.throttled >= MONSTER.settleAfter) {
+      this.throttled = 0
+      return 'settle'
+    }
+    if (this.throttled === 1) return MONSTER.retryMs
+    return Math.max(live, this.last + live + paceMarginMs(live) - now)
+  }
+}
 
 /** `n` evenly spaced points from start to end. */
 export const samplePath = (path: Path, n: number = MONSTER.samples): Pt[] =>

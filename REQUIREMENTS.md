@@ -784,10 +784,16 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   faster than its own `preferredLiveInterval` of 66 ms. The host refuses a
   live frame that comes sooner than that interval after the last one it
   took, so the runtime paces from the last accepted frame plus a small
-  margin (8% of the interval, at least 3 ms) and retries a refused frame
-  after 8 ms; it logs the frame rate it got after each surfacing. The empty
-  frame that ends a surfacing is paced and retried the same way, so the last
-  frame never stays up. The path is kept in
+  margin (8% of the interval, at least 3 ms) (`LivePacer`). It also refuses
+  every live frame while the view moves, which while it follows the vessel
+  is most of the time (Freeboard-SK glides for 90% of each position update).
+  So after a refusal the runtime tries once more after 8 ms, then waits the
+  interval, and after 3 refusals in a row waits until the view settles
+  (`map.view`, a new request, or at most 1 s) instead of drawing frames only
+  to have them thrown away. It logs the frame rate it got after each
+  surfacing. The empty frame that ends a surfacing is paced the same way
+  and tried up to 10 times, waiting out a glide, so the last frame does not
+  stay up; the next request is answered empty anyway. The path is kept in
   lon/lat, so the monster stays put on the map while the view moves. Hidden
   or suspended, it stops at once and drops its canvas.
 - **Not navigation data.** It is decoration in the overlay band above the
@@ -803,7 +809,9 @@ serpent roaring, the whale back first, the kraken arms first); a burst pose
 follows the surfacing pose, and a pre-dive pose comes right before the
 dive, both only while fully up, and no two poses overlap; poses change in
 a cut of under two frames; live frames are paced
-past the granted interval; a surfacing keeps one facing, from where it
+past the granted interval, with one quick retry after a refusal and a wait
+for the view after three, so a host gliding after the vessel 90% of the time
+sees a few dozen refused frames per surfacing, not hundreds; a surfacing keeps one facing, from where it
 starts to where it ends, even on a curve that swings past the vertical; on a
 map turned upside down it faces the way it swims on screen, not in the
 image; a path picked on screen comes back onto the screen once a host

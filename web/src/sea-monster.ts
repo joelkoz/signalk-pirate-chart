@@ -18,6 +18,7 @@ import type { ExtensionClient, OverlayRequestEvent } from 'signalk-plotterext-bu
 import { clearAspect, screenSize } from '../../src/shared/compass'
 import { chartSetOf } from '../../src/shared/pirate-mode'
 import {
+  LivePacer,
   MONSTER,
   cssToLonLat,
   facingOf,
@@ -26,7 +27,6 @@ import {
   lookPoses,
   nextDelayMs,
   phaseAt,
-  paceMarginMs,
   pickKind,
   pickLook,
   randomPath,
@@ -35,7 +35,9 @@ import {
   waterQuery,
   type MonsterKind,
   type MonsterLook,
-  type Path
+  type Path,
+  type Sent,
+  type Wait
 } from '../../src/shared/sea-monster'
 import type { ChartSet } from '../../src/shared/types'
 import { checkWater } from './api'
@@ -92,8 +94,6 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
   }
   return canvas.transferToImageBitmap()
 }
-
-type Sent = 'accepted' | 'throttled' | 'refused' | 'skipped'
 
 /**
  * Send a frame, one at a time: the answer to `answering` (only while wanted;
@@ -192,49 +192,64 @@ async function plan(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+/** Waiting for the view to settle: woken by `map.view` or a new request. */
+let waking: (() => void)[] = []
+
+/** Resolves when the view settles (or after `MONSTER.settleMaxMs`, should no word come). */
+function settled(): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      waking = waking.filter((f) => f !== done)
+      resolve()
+    }
+    const timer = setTimeout(done, MONSTER.settleMaxMs)
+    waking.push(done)
+  })
+}
+
+function wake(): void {
+  for (const f of [...waking]) f()
+}
+
+async function pause(wait: Wait): Promise<void> {
+  if (wait === 'settle') await settled()
+  else if (wait > 0) await sleep(wait)
+}
+
 /**
- * Play a surfacing as live frames. The host refuses a frame that comes even a
- * little sooner than the interval it granted after the last one it took, so
- * pace from the last accepted frame with a small margin, and retry a refused
- * frame soon rather than lose a whole interval: dropped frames read as
- * stutter.
+ * Play a surfacing as live frames, paced by `LivePacer`: at the interval the
+ * host granted after the last frame it took, one quick retry after a
+ * refusal, and while the view moves (refusal after refusal) a wait until it
+ * settles rather than a stream of thrown-away frames.
  */
 async function animate(client: ExtensionClient): Promise<void> {
-  const stats = { accepted: 0, throttled: 0, refused: 0 }
-  let last = -Infinity
+  const stats = { accepted: 0, throttled: 0, refused: 0, settles: 0 }
+  const pacer = new LivePacer(() => liveMs)
   const begun = performance.now()
-  while (surfacing && active() && performance.now() - surfacing.start < MONSTER.durationMs) {
-    const wait = last + liveMs + paceMarginMs(liveMs) - performance.now()
-    if (wait > 0) await sleep(wait)
+  let wait: Wait = 0
+  for (;;) {
+    await pause(wait)
+    if (!surfacing || !active() || performance.now() - surfacing.start >= MONSTER.durationMs) break
     const sent = await send(client)
-    if (sent === 'accepted') {
-      stats.accepted++
-      last = performance.now()
-    } else if (sent === 'throttled') {
-      stats.throttled++
-      await sleep(MONSTER.retryMs)
-    } else if (sent === 'refused') {
-      stats.refused++
-      await sleep(liveMs)
-    } else {
-      await sleep(liveMs)
-    }
+    if (sent !== 'skipped') stats[sent]++
+    wait = pacer.next(sent, performance.now())
+    if (wait === 'settle') stats.settles++
   }
   const secs = (performance.now() - begun) / 1000
   console.info(
     `sea-monster: ${stats.accepted} frames in ${secs.toFixed(1)} s (${(stats.accepted / secs).toFixed(1)} fps; ` +
-      `granted every ${liveMs} ms; ${stats.throttled} throttled, ${stats.refused} refused)`
+      `granted every ${liveMs} ms; ${stats.throttled} throttled, ${stats.refused} refused, ${stats.settles} waits for the view)`
   )
   surfacing = undefined
-  // Leave the water empty. This frame too must wait its turn, and is retried
-  // until the host takes it, or the last frame (with its ring) would stay up
-  // until the next surfacing.
-  for (let tries = 0; tries < 20 && shown; tries++) {
-    const wait = last + liveMs + paceMarginMs(liveMs) - performance.now()
-    if (wait > 0) await sleep(wait)
+  // Leave the water empty. This frame too waits its turn, and is tried again
+  // (paced the same way, so a long glide is waited out) until the host takes
+  // it, or the last frame would stay up until the next request.
+  for (let tries = 0; tries < MONSTER.clearTries && shown; tries++) {
+    await pause(wait)
     const sent = await send(client)
     if (sent === 'accepted' || sent === 'skipped') break
-    await sleep(sent === 'throttled' ? MONSTER.retryMs : liveMs)
+    wait = pacer.next(sent, performance.now())
   }
 }
 
@@ -281,12 +296,14 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       clearTimeout(timer)
       timer = undefined
       surfacing = undefined
+      wake()
       await send(client)
     },
     onRequest: (req) => {
       request = req
       // The host asks only while it shows the overlay.
       shown = true
+      wake()
       if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
       void send(client, req)
     },
@@ -297,7 +314,10 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
         // Hidden or suspended: stop, and give back the canvas memory.
         surfacing = undefined
         canvas = undefined
+        wake()
       }
-    }
+    },
+    // The view settled: live frames are taken again.
+    onView: () => wake()
   }
 }
