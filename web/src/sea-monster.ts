@@ -1,17 +1,28 @@
 // The sea monster overlay's background runtime (Plotter Extensions image
 // overlay). Every 30 to 90 seconds, while a pirate chart is shown, a sea
 // serpent, a kraken, a whale or a shark surfaces in its open water, swims a
-// short curved path and sinks again. The host asks for frames with overlay.request; between
-// surfacings the runtime answers with an empty image, and during one it sends
-// live frames at the interval the host grants.
+// short curved path and sinks again. The host asks for frames with
+// overlay.request; between surfacings the runtime answers with an empty image,
+// and during one it sends live frames at the interval the host grants.
+//
+// While it is not wanted (Pirate Mode off, or the setting off) the overlay is
+// hidden: the host asks for no frames, and it takes neither one of the host's
+// active-overlay slots nor its one animated slot. A look's pictures load the
+// first time it surfaces.
+//
+// The image is north-up and the host turns it with the map. The path is picked
+// on screen, so it stays on screen at any rotation, and the monster is drawn
+// turned back by the rotation, so it swims upright.
 import { connectExtension, type ExtensionClient, type OverlayRequestEvent, type OverlayStateEvent } from 'signalk-plotterext-bus/extension'
-import { chartSetOf, pirateCharts } from '../../src/shared/pirate-mode'
+import { clearAspect, screenSize } from '../../src/shared/compass'
+import { chartSetOf } from '../../src/shared/pirate-mode'
 import {
   MONSTER,
   cssToLonLat,
+  facingOf,
   formatPoints,
   lonLatToCss,
-  monsterFiles,
+  lookPoses,
   nextDelayMs,
   phaseAt,
   paceMarginMs,
@@ -19,14 +30,16 @@ import {
   pickLook,
   randomPath,
   samplePath,
+  screenToImage,
   waterQuery,
   type MonsterKind,
   type MonsterLook,
   type Path
 } from '../../src/shared/sea-monster'
 import type { ChartSet } from '../../src/shared/types'
-import { checkWater, getSettings, listChartSets } from './api'
-import { drawMonster, loadMonsterImages, type MonsterImages } from './monster-art'
+import { checkWater, getSettings } from './api'
+import { drawMonster, loadMonsterImages } from './monster-art'
+import { overlaySwitch, pirateChartReader, watchPirateMode, type OverlaySwitch, type PirateCharts } from './overlay-switch'
 
 const OVERLAY = 'sea-monster'
 
@@ -35,16 +48,27 @@ interface Surfacing {
   look: MonsterLook
   /** Lon/lat, so it stays put on the map while the view moves. */
   path: Path
+  /** Which way it faces on screen, for the whole surfacing. */
+  facing: 1 | -1
   start: number
 }
 
-let images: MonsterImages = new Map()
+/** The pictures loaded so far, by file name. */
+const images = new Map<string, ImageBitmap>()
 let request: OverlayRequestEvent | undefined
-let shown = true
+/** The host shows the overlay (visible and not suspended). */
+let shown = false
+/** Shows the overlay while the monster is wanted. */
+let sw: OverlaySwitch | undefined
+let pirate: (() => Promise<PirateCharts>) | undefined
 let liveMs: number = MONSTER.liveIntervalMs
+/** Screen width / height, from the last request that showed it clearly. */
+let aspect = 16 / 10
 let surfacing: Surfacing | undefined
 let canvas: OffscreenCanvas | undefined
 let sending: Promise<void> = Promise.resolve()
+
+const active = (): boolean => shown && sw?.wanted === true
 
 /** The current frame: the surfacing at this moment, or nothing. */
 function frame(req: OverlayRequestEvent): ImageBitmap {
@@ -61,7 +85,10 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
     const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
     const css = surfacing.path.map((p) => lonLatToCss(box, p)) as Path
     ctx.setTransform(req.pixelRatio, 0, 0, req.pixelRatio, 0, 0)
-    drawMonster(ctx, images, surfacing.kind, surfacing.look, css, phaseAt((now - surfacing.start) / MONSTER.durationMs), now)
+    drawMonster(ctx, images, surfacing.kind, surfacing.look, css, phaseAt((now - surfacing.start) / MONSTER.durationMs), now, {
+      facing: surfacing.facing,
+      rotation: req.rotation
+    })
   }
   return canvas.transferToImageBitmap()
 }
@@ -69,13 +96,14 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
 type Sent = 'accepted' | 'throttled' | 'refused' | 'skipped'
 
 /**
- * Send a frame, one at a time: the answer to `answering`, or a live frame for
- * the latest request. Says whether the host took it.
+ * Send a frame, one at a time: the answer to `answering` (only while wanted;
+ * otherwise the request goes unanswered), or a live frame for the latest
+ * request. Says whether the host took it.
  */
 function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise<Sent> {
   const result = sending.then(async (): Promise<Sent> => {
     const req = answering ?? request
-    if (!req || !shown) return 'skipped'
+    if (!req || !shown || (answering && !sw?.wanted)) return 'skipped'
     const image = frame(req)
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
@@ -91,10 +119,11 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
 }
 
 /** The topmost shown pirate chart that overlaps the view. */
-async function shownChart(client: ExtensionClient, req: OverlayRequestEvent): Promise<ChartSet | undefined> {
-  const [list, sets] = await Promise.all([client.chart.list(), listChartSets()])
+async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
+  if (!pirate) return undefined
+  const { charts, sets } = await pirate()
   const [w, s, e, n] = req.bounds
-  for (const entry of pirateCharts(list, sets)) {
+  for (const entry of charts) {
     if (!entry.visible) continue
     const cs = chartSetOf(entry, sets)
     if (!cs) continue
@@ -104,28 +133,42 @@ async function shownChart(client: ExtensionClient, req: OverlayRequestEvent): Pr
   return undefined
 }
 
+/** Load the pictures of a look that are not loaded yet; false if they cannot be had (tried again next time). */
+async function haveLook(look: MonsterLook): Promise<boolean> {
+  const missing = [...new Set(lookPoses(look).map((p) => p.file))].filter((f) => !images.has(f))
+  if (!missing.length) return true
+  try {
+    for (const [file, img] of await loadMonsterImages(missing)) images.set(file, img)
+    return true
+  } catch (e) {
+    console.warn('sea-monster: pictures not loaded', e)
+    return false
+  }
+}
+
 /**
- * Plan a surfacing: a few random paths in the visible part of the view, one
- * water check for all their points, and the first path that is open sea all
- * along. Undefined when there is nowhere to surface.
+ * Plan a surfacing: a few random paths on screen, one water check for all
+ * their points, and the first path that is open sea all along. Undefined
+ * when there is nowhere to surface.
  */
-async function plan(client: ExtensionClient, req: OverlayRequestEvent): Promise<Surfacing | undefined> {
-  // Read each turn, so switching it on the Configuration page needs no reload.
-  if (!(await getSettings()).seaMonster) return undefined
-  const cs = await shownChart(client, req)
+async function plan(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
+  const cs = await shownChart(req)
   if (!cs) return undefined
   const q = waterQuery(req.zoom, cs.minzoom, cs.maxzoom)
   if (!q) return undefined
-  // On a rotated map the image is the north-up box around the screen, so keep
-  // to its middle, which is on screen whatever the angle.
-  const w = req.width / req.pixelRatio, h = req.height / req.pixelRatio
-  const k = Math.abs(Math.cos(req.rotation)) + Math.abs(Math.sin(req.rotation))
-  const vw = w / k, vh = h / k, ox = (w - vw) / 2, oy = (h - vh) / 2
+  // The image is padded beyond the screen and, on a rotated map, is the
+  // north-up box around it: pick the path on the screen itself, then turn it
+  // into the image.
+  const screen = screenSize(req, aspect)
+  if (clearAspect(req.rotation)) aspect = screen.w / screen.h
   const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
+  const onScreen: Path[] = []
   const paths: Path[] = []
   for (let i = 0; i < MONSTER.candidates; i++) {
-    const p = randomPath(Math.random, vw, vh)
-    if (p) paths.push(p.map(([x, y]) => cssToLonLat(box, [x + ox, y + oy])) as Path)
+    const p = randomPath(Math.random, screen.w, screen.h)
+    if (!p) continue
+    onScreen.push(p)
+    paths.push(p.map((pt) => cssToLonLat(box, screenToImage(req, screen, pt))) as Path)
   }
   if (!paths.length) return undefined
   // Sample in lon/lat: near enough at these distances.
@@ -135,7 +178,9 @@ async function plan(client: ExtensionClient, req: OverlayRequestEvent): Promise<
   const i = paths.findIndex((_, j) => open.slice(j * n, (j + 1) * n).every(Boolean))
   if (i < 0) return undefined
   const kind = pickKind(Math.random)
-  return { kind, look: pickLook(Math.random, kind), path: paths[i], start: performance.now() }
+  const look = pickLook(Math.random, kind)
+  if (!(await haveLook(look))) return undefined
+  return { kind, look, path: paths[i], facing: facingOf(onScreen[i]), start: performance.now() }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -151,7 +196,7 @@ async function animate(client: ExtensionClient): Promise<void> {
   const stats = { accepted: 0, throttled: 0, refused: 0 }
   let last = -Infinity
   const begun = performance.now()
-  while (surfacing && shown && performance.now() - surfacing.start < MONSTER.durationMs) {
+  while (surfacing && active() && performance.now() - surfacing.start < MONSTER.durationMs) {
     const wait = last + liveMs + paceMarginMs(liveMs) - performance.now()
     if (wait > 0) await sleep(wait)
     const sent = await send(client)
@@ -190,13 +235,14 @@ function schedule(client: ExtensionClient): void {
   setTimeout(() => {
     void (async () => {
       const req = request
-      if (req && shown && !surfacing && images.size) {
+      if (req && active() && !surfacing) {
         try {
-          surfacing = await plan(client, req)
-          if (surfacing) await animate(client)
+          surfacing = await plan(req)
+          if (surfacing && active()) await animate(client)
         } catch (e) {
-          surfacing = undefined
           console.warn('sea-monster: could not surface', e)
+        } finally {
+          surfacing = undefined
         }
       }
       schedule(client)
@@ -207,16 +253,12 @@ function schedule(client: ExtensionClient): void {
 async function main(): Promise<void> {
   const client = await connectExtension()
   if (!client.hasCapability('overlays.image')) return
-  // Without its pictures there is no monster; the overlay still answers the
-  // host with empty frames.
-  images = await loadMonsterImages(monsterFiles()).catch((e) => {
-    console.warn('sea-monster: pictures not loaded', e)
-    return new Map()
-  })
   await client.subscribe(['overlay.request'], (_name, params) => {
     const req = params as OverlayRequestEvent
     if (req.overlayId !== OVERLAY) return
     request = req
+    // The host asks only while it shows the overlay.
+    shown = true
     if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
     void send(client, req)
   })
@@ -231,6 +273,21 @@ async function main(): Promise<void> {
       canvas = undefined
     }
   })
+  const reader = pirateChartReader(client)
+  pirate = reader
+  sw = overlaySwitch(client, {
+    overlayId: OVERLAY,
+    label: 'sea-monster',
+    // The setting is read only while Pirate Mode is on.
+    shouldShow: async () => (await reader()).on && (await getSettings()).seaMonster,
+    changed: async (wanted) => {
+      if (wanted) return
+      // Stop a surfacing, and leave the water empty should the host not hide the overlay.
+      surfacing = undefined
+      await send(client)
+    }
+  })
+  await watchPirateMode(client, sw)
   schedule(client)
 }
 

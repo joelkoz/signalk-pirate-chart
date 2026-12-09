@@ -369,7 +369,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
-| `seaMonster` | `true` | let the sea monster overlay surface (§12.7); the runtime reads it every turn, so no reload is needed |
+| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s, so no reload is needed |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -752,14 +752,33 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   slow blend, which would show two half-clear monsters on top of each
   other; only the painted water under the poses blends, over about 0.8 s
   (`WATER_BLEND`). A surfacing faces one way
-  throughout: mirrored if its path ends west of where it starts, never
-  flipped mid-swim, even where the curve swings past north or south. Each kind has a
+  throughout: mirrored if its path ends left of where it starts **on
+  screen** (on a rotated map that is not west), never flipped mid-swim, even
+  where the curve swings past the vertical. Each kind has a
   width on screen (130–150 CSS px), whatever the zoom.
+- **Upright at any rotation.** The host turns the north-up image with the
+  map, so the monster (and its ripple rings) is drawn turned back by the
+  request's rotation, like the compass's pirate (§12.6): in head-up it swims
+  upright with its water line level. Between new images (turns under the
+  host's 5° threshold) it can lean by up to that much.
 
-- **When.** Every 30–90 s (uniform), while the overlay is visible and not
-  suspended and the `seaMonster` setting (§10, a switch on the Configuration
-  page) is on. The runtime reads the settings before each surfacing; if it
-  can't (e.g. not signed in), it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
+- **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
+  on and the `seaMonster` setting (§10, a switch on the Configuration page)
+  is on, and the host shows the overlay (visible, not suspended). As the
+  compass's, the overlay is declared hidden and the runtime shows it
+  (`overlays.setVisibility`) when it becomes wanted and hides it when it no
+  longer is, stopping a surfacing and sending one empty live frame first;
+  the shared logic is `web/src/overlay-switch.ts`. Hidden, the host asks for
+  no frames, and the overlay takes neither one of its active-overlay slots
+  nor its single animated slot (Freeboard-SK animates one overlay at a
+  time); requests that still arrive while it is not wanted go unanswered. It
+  acts only on a change, so a layer hidden by hand while Pirate Mode is on
+  stays hidden until the next change. It follows `chart.visibility` /
+  `chart.order` and checks every 10 s: the host's chart list each time, the
+  plugin's chart sets only when the host's chart ids change, the setting only
+  while Pirate Mode is on (if it can't be read, e.g. not signed in, the
+  monster stays hidden). A look's pictures load the first time it surfaces,
+  not at start-up; if they can't be loaded it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
   along its path, and sinks and fades out (last 20%). A ripple ring spreads
   as it surfaces and as it sinks, centred under the visible body of the
   pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
@@ -767,11 +786,13 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
 - **Where.** Only over the topmost **shown** pirate chart that overlaps the
   view, so it follows Pirate Mode and the host's chart list without its own
   switch. The path is a quadratic Bézier, 160–260 CSS px long, bent sideways,
-  kept 70 px inside the view; on a rotated map, inside the part of the image
-  that is on screen at any angle. Six candidate paths are tried per surfacing
+  its ends kept 70 px inside the **screen**. The host's image is padded
+  beyond the screen and, on a rotated map, is the north-up box around it, so
+  the path is picked on the screen (its size read back from the request with
+  the compass's `screenSize`) and turned into the image (`screenToImage`).
+  Six candidate paths are tried per surfacing
   with **one** water check for all their points (7 per path); the first path
   that is open water all along is used, and with none it skips this turn.
-  Without its pictures (failed to load) it never surfaces.
 - **Open water** means what the chart shows: the point is in the chart's
   ocean polygons at the chart zoom nearest the view, with no coastline within
   50 CSS px (about half a monster) (in world px at that zoom), and the whole box lies inside the
@@ -781,8 +802,8 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   re-rendered, edited, deleted or the plugin stops. It does not check when
   the view is so far from the chart's zooms that the clearance would exceed
   256 world px.
-- **Frames.** The host asks with `overlay.request`; the runtime answers every
-  request (an empty image between surfacings) and during a surfacing sends
+- **Frames.** The host asks with `overlay.request`; while wanted the runtime
+  answers every request (an empty image between surfacings) and during a surfacing sends
   live frames, one in flight, at the host's granted `liveInterval` but never
   faster than its own `preferredLiveInterval` of 66 ms. The host refuses a
   live frame that comes sooner than that interval after the last one it
@@ -807,13 +828,17 @@ follows the surfacing pose, and a pre-dive pose comes right before the
 dive, both only while fully up, and no two poses overlap; poses change in
 a cut of under two frames; live frames are paced
 past the granted interval; a surfacing keeps one facing, from where it
-starts to where it ends, even on a curve that swings past north or south;
+starts to where it ends, even on a curve that swings past the vertical; on a
+map turned upside down it faces the way it swims on screen, not in the
+image; a path picked on screen comes back onto the screen once a host
+padding and turning its image as Freeboard-SK does shows it, at any rotation;
 every monster has a diving pose, which takes over while still up and never
 overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
 keep their length and margin and bend; px ↔ lon/lat through a request box;
 the check zoom and clearance; the points format; the water check on an
 all-ocean source (open inside, closed near the edge, outside and at another
-zoom) and on the real fixture (both open water and land); the manifest.
+zoom) and on the real fixture (both open water and land); the manifest
+(declared hidden).
 
 ## 13. Non-goals (v1)
 
@@ -862,7 +887,10 @@ Mode on, the rose and pirate show in the bottom-left corner; follow the boat
 underway and the rose returns to its corner after each recentre; in head-up
 it turns with the chart and the pirate stays upright; turning the setting off
 hides it within 10 s; with Pirate Mode off the overlay is hidden and the
-browser fetches neither the pictures nor the chart-set list on the timer.
+browser fetches neither the pictures nor the chart-set list on the timer. Sea monster: with Pirate
+Mode on, wait for a surfacing in north-up and in head-up on a turned
+course: the monster swims upright and stays on screen; with Pirate Mode or
+the setting off its layer is hidden and no monster picture is fetched.
 
 ## 15. Assumptions and defaults
 

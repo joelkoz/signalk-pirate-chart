@@ -29,7 +29,10 @@ export function plotterManifest(version: string): Record<string, unknown> {
         type: 'image',
         runtime: 'sea-monster',
         band: 'aboveCharts',
-        visible: true,
+        // Hidden until Pirate Mode is on, as the compass: with Pirate Mode off
+        // the host asks for no frames and it keeps neither an active nor the
+        // animated slot.
+        visible: false,
         opacity: 1,
         preferredLiveInterval: MONSTER.liveIntervalMs
       },

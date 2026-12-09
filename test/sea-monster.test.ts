@@ -29,11 +29,13 @@ import {
   headingAt,
   type Path,
   samplePath,
+  screenToImage,
   waterQuery,
   WATER_MAX_POINTS,
   type Pt
 } from '../src/shared/sea-monster'
 import { WaterProbe } from '../src/water'
+import { screenSize } from '../src/shared/compass'
 
 const FIXTURE = join(__dirname, '..', '..', 'test', 'fixtures', 'big-pine-z12.mbtiles')
 
@@ -200,6 +202,62 @@ test('random paths bend, keep their length and stay inside the view with a margi
   assert.equal(randomPath(rand, 200, 150), null)
   const pts = samplePath(randomPath(rand, w, h)!)
   assert.equal(pts.length, MONSTER.samples)
+})
+
+/**
+ * A host as Freeboard-SK builds its overlay request: the north-up box around
+ * the rotated screen, padded by 10 % a side or the 5° corner swing
+ * (OVERLAY_MARGIN, OVERLAY_ROTATION_THRESHOLD in freeboard-sk
+ * src/app/modules/map/ol/lib/plugin-overlay/overlay-geometry.ts), and where
+ * a point of its image shows on screen once it turns the image with the map,
+ * as OpenLayers maps coordinates to pixels.
+ */
+function fakeHost(w: number, h: number, rotation: number, res = 20, pixelRatio = 2) {
+  const cx = -9_000_000, cy = 2_800_000
+  const cos = Math.cos(rotation), sin = Math.sin(rotation)
+  const bw = Math.abs(w * cos) + Math.abs(h * sin), bh = Math.abs(w * sin) + Math.abs(h * cos)
+  const swing = 0.5 * Math.hypot(bw, bh) * Math.sin((5 * Math.PI) / 180)
+  const px = Math.max(0.1 * bw, swing), py = Math.max(0.1 * bh, swing)
+  const extent: [number, number, number, number] = [cx - (bw / 2 + px) * res, cy - (bh / 2 + py) * res, cx + (bw / 2 + px) * res, cy + (bh / 2 + py) * res]
+  const req = { extent, resolution: res / pixelRatio, pixelRatio, rotation }
+  /** Image CSS px → screen CSS px. */
+  const toScreen = ([ix, iy]: Pt): Pt => {
+    // Map metres from the view's centre (y up), turned back by the rotation into screen axes.
+    const mx = extent[0] + ix * res - cx, my = extent[3] - iy * res - cy
+    const sx = (mx * cos + my * sin) / res, sy = (-mx * sin + my * cos) / res
+    return [w / 2 + sx, h / 2 - sy]
+  }
+  return { req, toScreen }
+}
+
+test('on a rotated map, a path picked on screen stays on screen once the host turns the image', () => {
+  const rand = rng(7)
+  for (const [w, h] of [[1280, 800], [800, 1280]]) {
+    for (const d of [0, 30, 90, 160, 200, 300]) {
+      const { req, toScreen } = fakeHost(w, h, (d * Math.PI) / 180)
+      const screen = screenSize(req, w / h)
+      for (let i = 0; i < 20; i++) {
+        const path = randomPath(rand, screen.w, screen.h)!
+        for (const p of samplePath(path)) {
+          const [x, y] = toScreen(screenToImage(req, screen, p))
+          assert.ok(Math.abs(x - p[0]) < 1 && Math.abs(y - p[1]) < 1, `${w}×${h} at ${d}°: ${p} came back as ${[x, y]}`)
+          // The ends keep the margin; the bend bows the middle out by less than it.
+          assert.ok(x > 0 && x < w && y > 0 && y < h, `${w}×${h} at ${d}°: ${[x, y]} is off screen`)
+        }
+      }
+    }
+  }
+})
+
+test('on a map turned upside down, the monster faces the way it swims on screen, not in the image', () => {
+  const { req } = fakeHost(1280, 800, Math.PI)
+  const screen = { w: 1280, h: 800 }
+  // Swims right across the screen …
+  const onScreen: Path = [[400, 400], [640, 300], [880, 400]]
+  assert.equal(facingOf(onScreen), 1)
+  // … which in the north-up image runs west.
+  const inImage = onScreen.map((p) => screenToImage(req, screen, p)) as Path
+  assert.equal(facingOf(inImage), -1)
 })
 
 test('image px and lon/lat convert both ways through the request box', () => {

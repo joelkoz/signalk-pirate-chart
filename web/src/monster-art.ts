@@ -5,7 +5,11 @@
 // rises in its surfacing pose (and its burst pose), then its swimming,
 // pre-dive and diving poses, each change a quick cut; it faces
 // one way for the whole surfacing. The ripple rings are drawn here too. All sizes are CSS px; the caller scales for pixel ratio.
-import { facingOf, MONSTER_ART, pointAt, type PoseWeights, type MonsterKind, type MonsterLook, type MonsterPose, type Path, type Phase, type Pt } from '../../src/shared/sea-monster'
+//
+// The image is north-up and the host turns it with the map, so on a rotated
+// map the monster is drawn turned back by the map's rotation: it stays upright
+// on screen, its water line level, like the compass's pirate.
+import { MONSTER_ART, pointAt, type PoseWeights, type MonsterKind, type MonsterLook, type MonsterPose, type Path, type Phase, type Pt } from '../../src/shared/sea-monster'
 
 type Ctx = OffscreenCanvasRenderingContext2D
 
@@ -19,7 +23,7 @@ const SEAM_PX = 10
 // Vite turns each picture into a hashed asset URL in the web app build.
 const URLS = import.meta.glob('../../assets/monsters/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 
-/** Fetch and decode every picture once. Rejects if any is missing. */
+/** Fetch and decode the given pictures. Rejects if any is missing. */
 export async function loadMonsterImages(files: string[]): Promise<MonsterImages> {
   const byName = new Map(Object.entries(URLS).map(([path, url]) => [path.replace(/^.*\/|\.webp$/g, ''), url]))
   const images = await Promise.all(
@@ -95,12 +99,29 @@ function weighted(look: MonsterLook, k: PoseWeights): [MonsterPose, number][] {
   return all.filter((e): e is [MonsterPose, number] => e[0] !== undefined && e[1] > 0)
 }
 
-/** One frame of a surfacing, on a transparent canvas. */
-export function drawMonster(ctx: Ctx, images: MonsterImages, kind: MonsterKind, look: MonsterLook, path: Path, phase: Phase, timeMs: number): void {
+/** How a surfacing lies on screen. */
+export interface Orientation {
+  /** 1 to face right on screen as drawn, -1 mirrored; one way for the whole surfacing (`facingOf`). */
+  facing: 1 | -1
+  /** The map rotation of the image being drawn, radians clockwise. */
+  rotation: number
+}
+
+/** One frame of a surfacing, on a transparent canvas; `path` in the image's CSS px. */
+export function drawMonster(
+  ctx: Ctx,
+  images: MonsterImages,
+  kind: MonsterKind,
+  look: MonsterLook,
+  path: Path,
+  phase: Phase,
+  timeMs: number,
+  { facing, rotation }: Orientation
+): void {
   const art = MONSTER_ART[kind]
   const [x, y] = pointAt(path, phase.s)
   // The pictures face right; mirror them to swim left, for the whole surfacing.
-  const dir = facingOf(path)
+  const dir = facing
   const fade = Math.min(1, phase.rise * 1.3)
   const bob = Math.sin(timeMs / 700) * 2 * phase.rise
   const rock = Math.sin(timeMs / 1100) * 0.035 * phase.rise
@@ -108,6 +129,8 @@ export function drawMonster(ctx: Ctx, images: MonsterImages, kind: MonsterKind, 
   const waters = weighted(look, phase.water)
   ctx.save()
   ctx.translate(x, y)
+  // Upright on screen once the host turns the image by the map's rotation.
+  ctx.rotate(-rotation)
   ctx.scale(dir, 1)
   // The rings spread under the visible body of the poses showing now, so
   // they move with it and sit under a diving tail, not beside it.

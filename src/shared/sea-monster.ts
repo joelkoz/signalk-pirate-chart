@@ -147,9 +147,11 @@ export function headingAt([a, c, b]: Path, s: number): number {
 }
 
 /**
- * Which way the pictures face for a whole surfacing: 1 (as drawn, east) or
- * -1 (mirrored, west), from where it starts to where it ends. Never per
- * frame: a curve that swings past north or south would flip it mid-swim.
+ * Which way the pictures face for a whole surfacing: 1 (as drawn, right) or
+ * -1 (mirrored, left), from where it starts to where it ends. Give it the
+ * path as it lies on screen (`randomPath`'s, before `screenToImage`): on a
+ * rotated map, left and right on screen are not west and east. Never per
+ * frame: a curve that swings past the vertical would flip it mid-swim.
  */
 export const facingOf = ([a, , b]: Path): 1 | -1 => (b[0] >= a[0] ? 1 : -1)
 
@@ -277,6 +279,20 @@ export interface ImageBox {
 /** CSS px of the overlay image → lon/lat. */
 export const cssToLonLat = (box: ImageBox, [x, y]: Pt): Pt =>
   mercToLonLat([box.extent[0] + x * box.pixelRatio * box.resolution, box.extent[3] - y * box.pixelRatio * box.resolution])
+
+/**
+ * A point on screen (CSS px from the top-left of a screen `w` × `h`) → CSS px
+ * of the north-up overlay image. The host turns the image clockwise by the
+ * map's `rotation` around the view's centre, which is the image's centre.
+ */
+export function screenToImage(v: ImageBox & { rotation: number }, screen: { w: number; h: number }, [x, y]: Pt): Pt {
+  const css = v.resolution * v.pixelRatio
+  const dx = x - screen.w / 2
+  const dy = y - screen.h / 2
+  const c = Math.cos(v.rotation)
+  const s = Math.sin(v.rotation)
+  return [(v.extent[2] - v.extent[0]) / css / 2 + c * dx + s * dy, (v.extent[3] - v.extent[1]) / css / 2 - s * dx + c * dy]
+}
 
 /** Lon/lat → CSS px of the overlay image. */
 export function lonLatToCss(box: ImageBox, p: Pt): Pt {

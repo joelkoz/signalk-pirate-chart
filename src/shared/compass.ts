@@ -18,8 +18,6 @@ export const COMPASS = {
   pirateWidth: 1.6,
   /** How far the pirate's bottom (the cutlass) comes down over the rope, as a share of the radius. */
   pirateOverlap: 0.08,
-  /** How often the runtime re-reads whether it should show (Pirate Mode; the setting while it is on). */
-  recheckMs: 10_000,
   /** A view change that moves the rose less than this (CSS px) sends no new frame. */
   followPx: 2
 } as const

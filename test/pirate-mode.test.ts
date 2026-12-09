@@ -54,6 +54,8 @@ test('the sea monster is an optional animated image overlay drawn by its own bac
   assert.equal(o.type, 'image')
   assert.equal(o.runtime, 'sea-monster')
   assert.equal(o.band, 'aboveCharts')
+  // Hidden until Pirate Mode is on: the runtime shows it.
+  assert.equal(o.visible, false)
   assert.ok(typeof o.preferredLiveInterval === 'number' && o.preferredLiveInterval >= 33)
 })
 
