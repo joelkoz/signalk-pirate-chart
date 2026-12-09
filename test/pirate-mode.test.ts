@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { chartResourceName, GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind } from '../src/shared/pirate-mode'
-import { plotterManifest, WIDGET_URL } from '../src/plotterext'
+import { COMPASS_RUNTIME_URL, plotterManifest, WIDGET_URL } from '../src/plotterext'
 
 const keys = { id: 'cs-keys', name: 'Florida Keys', hasChart: true }
 const bahamas = { id: 'cs-bahamas', name: 'Bahamas', hasChart: true }
@@ -49,7 +49,17 @@ test('the manifest offers one 1x1 Pirate Mode widget that needs widgets and char
 test('the widget page is in the web app build, which the server serves at /signalk-pirate-chart/', () => {
   assert.ok(WIDGET_URL.startsWith('/signalk-pirate-chart/'))
   const root = join(__dirname, '..', '..')
-  assert.ok(existsSync(join(root, 'web', WIDGET_URL.replace('/signalk-pirate-chart/', ''))), 'web source page')
+  for (const url of [WIDGET_URL, COMPASS_RUNTIME_URL]) {
+    assert.ok(url.startsWith('/signalk-pirate-chart/'))
+    assert.ok(existsSync(join(root, 'web', url.replace('/signalk-pirate-chart/', ''))), `web source page for ${url}`)
+  }
+})
+
+test('the pirate compass is an optional image overlay above routes, drawn by its own background runtime', () => {
+  const m = plotterManifest('1.2.3') as { optional: string[]; background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
+  for (const cap of ['background.iframe', 'overlays.image']) assert.ok(m.optional.includes(cap), cap)
+  assert.deepEqual(m.background, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'iframe', url: COMPASS_RUNTIME_URL }])
+  assert.deepEqual(m.overlays, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'image', runtime: 'pirate-compass', band: 'aboveResources', visible: false, opacity: 1 }])
 })
 
 test('only a quick, still press is a tap; a hold opens the widget dialog', () => {

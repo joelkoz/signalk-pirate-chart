@@ -33,8 +33,15 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: '../public',
     emptyOutDir: true,
-    // pirate-mode.html is the Freeboard-SK widget (src/plotterext.ts).
-    rollupOptions: { input: { main: resolve(ROOT, 'web/index.html'), 'pirate-mode': resolve(ROOT, 'web/pirate-mode.html') } }
+    // pirate-mode.html is the Freeboard-SK widget and compass.html the
+    // compass overlay's background runtime (src/plotterext.ts).
+    rollupOptions: {
+      input: {
+        main: resolve(ROOT, 'web/index.html'),
+        'pirate-mode': resolve(ROOT, 'web/pirate-mode.html'),
+        compass: resolve(ROOT, 'web/compass.html')
+      }
+    }
   },
   server: {
     proxy: {

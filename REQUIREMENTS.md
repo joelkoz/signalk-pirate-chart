@@ -365,6 +365,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.enabled` | `true` | serve this symbol to Freeboard-SK while the master switch is on (§12); default on since 2026-12-06 |
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
+| `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -613,6 +614,81 @@ Tests: chart matching (by id, by name, not-yet-drawn sets excluded, host
 order kept), the on/off changes and state, the manifest, and the tap / hold /
 nothing boundaries.
 
+### 12.6 Pirate compass (Plotter Extensions)
+
+While Pirate Mode is on, a pirate compass rose sits in the bottom-left corner
+of the chart and turns with it, so its N always points north (Joel suggested a
+compass drawn by the plugin as a map overlay, 2026-12-06). The host's own north
+arrow stays as it is; the Plotter Extensions API cannot replace it.
+
+- **How.** An image overlay, `pirate-compass` (band `aboveResources`), drawn
+  by its own background runtime, `web/compass.html`. Manifest capabilities
+  `background.iframe`, `overlays.image` and `map` are optional: a host
+  without the first two still gets the widget; without `map` the rose sits
+  further in (see *Following the view*).
+- **Where.** The host asks for a north-up image of the box around the view
+  and turns it with the map. The runtime works out the screen's size from
+  that box (taking off the host's padding, `HOST_PAD`: 10 % a side or the 5°
+  corner swing, as Freeboard-SK pads), finds where the screen's bottom-left
+  corner falls in the image, and draws the rose there north-up, `insetX` /
+  `insetY` CSS px in from the corner (`COMPASS` in `src/shared/compass.ts`).
+  Near 45° the box can't tell width from height, so the last clear aspect is
+  used. The rose is always drawn whole, inside the image.
+- **Following the view.** A pan inside the host's margin (the map following
+  the vessel) earns no new request: the host moves the last image with the
+  chart. The runtime follows the host's `map.view` event, which fires each
+  time the view settles, and sends a live frame for the latest request with
+  the rose drawn at the screen's corner for the view's new centre
+  (`rosePosition`'s `center`). A move under 2 px sends nothing; a live frame
+  the host throttles is tried once more 250 ms later. On a host without
+  `map`, the rose sits further in by the host's pan margin (`panMargin`), so a
+  pan inside it cannot carry the rose off screen.
+- **When, and what it costs.** Only while Pirate Mode is on (the topmost
+  pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
+  default on, Configuration page) is on. The overlay is declared hidden; the
+  runtime shows it (`overlays.setVisibility`) when it becomes wanted and hides
+  it when it no longer is, after one empty live frame. Hidden, the host asks
+  for no frames and the overlay takes none of the host's active-overlay
+  slots; requests that still arrive while it is not wanted go unanswered.
+  The runtime acts only on a change, so a user who hides the layer by hand
+  while Pirate Mode is on keeps it hidden until the next change; the setting
+  is the real off switch. The pictures load the first time it is wanted. The
+  runtime follows `chart.visibility` / `chart.order` events and checks every
+  10 s: the host's own chart list each time, the plugin's chart sets only when
+  the host's chart ids change, and the setting only while Pirate Mode is on.
+  A check asked for while one runs runs once more after it, so the last
+  event of a Pirate Mode tap is not missed. The background runtime itself
+  still loads in every client of a host that runs background iframes.
+- **The pirate.** Above the rose, a pirate (a skull with an eye patch in a
+  tricorn, over a cutlass) stays upright on screen whatever the map's
+  rotation: it is drawn turned back by the request's rotation, centred above
+  the rose with its cutlass just over the rope, 1.6 × the rose's radius wide
+  (`piratePosition`, `pirateSize`). Between new images (turns under the
+  host's 5° threshold) it can lean by up to that much.
+- **Look.** Two painted pictures: `assets/compass-rose.webp` (384 px square,
+  north up, centred on the dial; `ROSE_ART` gives the rope ring's radius), a
+  watercolour 16-point rose in a knotted rope ring with the skull and
+  crossbones at its heart; and `assets/compass-pirate.webp` (`PIRATE_ART`).
+  Both are drawn with a soft shadow; the rose once per pixel ratio, then
+  copied into each frame. Without the pictures the frames stay empty.
+- **Known limits.** During a pan, zoom or turn the host moves the last image
+  with the map, so the rose slides and snaps back once the view settles. In
+  head-up, a turn under the host's 5° threshold earns no new request and
+  `map.view` carries no rotation, so until the next request the rose can sit
+  a little along an arc from its corner and lean by up to that much; the
+  rotation padding keeps it on screen. Vessels and AIS targets are drawn
+  above overlays and can cover it.
+
+Tests: the screen size read back from a request built as Freeboard-SK builds
+it, at any clear angle and (with the aspect) near 45°; the rose on its screen
+corner at any rotation; on the corner of a view that moved inside the
+host's margin, at any rotation and across the antimeridian; with the pan
+margin, still on screen after a margin-sized pan; never off the image; the
+pirate straight above it and upright at any rotation; `mercator`; the
+pictures' sizes; the setting; the manifest. The test's fake host hard-codes
+Freeboard-SK's padding (10 %, 5°) rather than reading `HOST_PAD`, so a change
+on either side shows.
+
 ## 13. Non-goals (v1)
 
 - Placement from Signal K waypoints. **Planned v2:** templates
@@ -654,7 +730,12 @@ a small chart set, watch progress, open it in Freeboard-SK at min and max
 zoom, edit (grow the area), re-roll, delete. Place the Pirate Mode widget and
 tap it off and on: the chart hides and shows and the symbols setting follows;
 untick the chart in the host's chart list and the tile turns off; a press and
-hold opens the widget's dialog without toggling.
+hold opens the widget's dialog without toggling. Pirate compass: with Pirate
+Mode on, the rose and pirate show in the bottom-left corner; follow the boat
+underway and the rose returns to its corner after each recentre; in head-up
+it turns with the chart and the pirate stays upright; turning the setting off
+hides it within 10 s; with Pirate Mode off the overlay is hidden and the
+browser fetches neither the pictures nor the chart-set list on the timer.
 
 ## 15. Assumptions and defaults
 
