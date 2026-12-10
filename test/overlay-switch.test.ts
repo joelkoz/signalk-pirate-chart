@@ -3,7 +3,7 @@
 // what is wanted.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ExtensionClient } from 'signalk-plotterext-bus/extension'
+import type { ExtensionClient, OverlayRequestEvent, OverlayStateEvent } from 'signalk-plotterext-bus/extension'
 import { overlaySwitch, type OverlayRuntime, type RuntimeFactory } from '../web/src/overlay-switch'
 
 function fakeHost(opts: { refuse?: number } = {}) {
@@ -101,4 +101,87 @@ test('a refused setVisibility is tried again at the next check', async () => {
   await sw.set(true)
   assert.deepEqual(calls, [true, true])
   assert.equal(sw.wanted, true)
+})
+
+/** A runtime that logs what it is told, in order, and "sends" a frame for each request it gets while wanted. */
+function loggingRuntime() {
+  const log: string[] = []
+  const frames: string[] = []
+  const load = async (): Promise<RuntimeFactory> => (_client, ctx) => ({
+    changed: async (w) => void log.push(`changed:${w}`),
+    onRequest: (req) => {
+      log.push(`request:${req.requestId}`)
+      if (ctx.wanted()) frames.push(req.requestId)
+    },
+    onState: (st) => void log.push(`state:${st.visible}`)
+  })
+  return { load, log, frames }
+}
+
+const req = (requestId: string) => ({ overlayId: 'x', requestId }) as unknown as OverlayRequestEvent
+const state = (visible: boolean, suspended = false) => ({ overlayId: 'x', visible, suspended }) as unknown as OverlayStateEvent
+
+test('after a reload with the layer shown, the request that came before the code is answered', async () => {
+  const { client, calls } = fakeHost()
+  const r = loggingRuntime()
+  const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+  // The host replays its request before the code is loaded…
+  sw.request(req('r1'))
+  sw.hostVisible(true)
+  await sw.set(true)
+  // …and gets its frame, handed over before changed(true), with no config save.
+  assert.deepEqual(r.log, ['request:r1', 'changed:true'])
+  assert.deepEqual(r.frames, ['r1'])
+  assert.deepEqual(calls, [])
+  // Only once.
+  await sw.set(false)
+  await sw.set(true)
+  assert.deepEqual(r.frames, ['r1'])
+})
+
+test('only the latest early request is kept', async () => {
+  const { client } = fakeHost()
+  const r = loggingRuntime()
+  const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+  sw.request(req('r1'))
+  sw.request(req('r2'))
+  sw.hostVisible(true)
+  await sw.set(true)
+  assert.deepEqual(r.frames, ['r2'])
+})
+
+test('an early request is dropped once the host hides or suspends the overlay', async () => {
+  for (const st of [state(false), state(true, true)]) {
+    const { client } = fakeHost()
+    const r = loggingRuntime()
+    const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+    sw.request(req('r1'))
+    sw.state(st)
+    await sw.set(true)
+    assert.deepEqual(r.frames, [])
+  }
+})
+
+test('an early request waits while the overlay is not wanted', async () => {
+  const { client } = fakeHost()
+  const r = loggingRuntime()
+  const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+  sw.request(req('r1'))
+  sw.hostVisible(true)
+  await sw.set(false)
+  assert.deepEqual(r.frames, [])
+  await sw.set(true)
+  assert.deepEqual(r.frames, ['r1'])
+})
+
+test('once loaded, requests and states go straight to the runtime', async () => {
+  const { client } = fakeHost()
+  const r = loggingRuntime()
+  const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+  sw.hostVisible(true)
+  await sw.set(true)
+  sw.request(req('r1'))
+  sw.state(state(false))
+  assert.deepEqual(r.log, ['changed:true', 'request:r1', 'state:false'])
+  assert.deepEqual(r.frames, ['r1'])
 })

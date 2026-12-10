@@ -71,8 +71,12 @@ export interface OverlaySwitch {
   /** The runtime, once the overlay has been wanted. */
   readonly runtime: OverlayRuntime | undefined
   set: (next: boolean) => Promise<void>
-  /** The host's visibility for the overlay (`overlays.list`, `overlay.state`). */
+  /** The host's visibility for the overlay at start-up (`overlays.list`). */
   hostVisible: (visible: boolean) => void
+  /** The host asks for a frame (`overlay.request`). */
+  request: (req: OverlayRequestEvent) => void
+  /** The host's state for the overlay changed (`overlay.state`). */
+  state: (st: OverlayStateEvent) => void
 }
 
 /**
@@ -90,6 +94,13 @@ export function overlaySwitch(
   let runtime: OverlayRuntime | undefined
   /** The overlay's visibility as the host has it; undefined while unknown. */
   let shownByHost: boolean | undefined
+  /**
+   * The host's latest request, while the runtime is not loaded yet. After a
+   * reload with the layer already shown, the host replays its request once,
+   * before the code is loaded; without it the overlay would stay empty until
+   * the view next moves far enough for a new one.
+   */
+  let pending: OverlayRequestEvent | undefined
 
   async function ready(): Promise<boolean> {
     try {
@@ -111,10 +122,26 @@ export function overlaySwitch(
     hostVisible(visible) {
       shownByHost = visible
     },
+    request(req) {
+      if (runtime) runtime.onRequest(req)
+      else pending = req
+    },
+    state(st) {
+      shownByHost = st.visible
+      // Hidden or suspended: the host wants no answer to it any more.
+      if (!st.visible || st.suspended) pending = undefined
+      runtime?.onState(st)
+    },
     async set(next) {
       if (next && !(await ready())) next = false
       if (next === wanted) return
       wanted = next
+      if (next && pending && runtime) {
+        // The request that came before the code: answered now it is wanted.
+        const req = pending
+        pending = undefined
+        runtime.onRequest(req)
+      }
       try {
         await runtime?.changed(next)
       } catch (e) {

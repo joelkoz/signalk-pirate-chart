@@ -40,24 +40,23 @@ async function main(): Promise<void> {
   const followsView = client.hasCapability('map')
   const pirate = pirateChartReader(client)
   const switches = FEATURES.map((f) => ({ f, sw: overlaySwitch(client, f.overlayId, f.label, f.load, { followsView, pirate }) }))
-  const byId = (id: string) => switches.find((s) => s.f.overlayId === id)?.sw.runtime
+  const byId = (id: string) => switches.find((s) => s.f.overlayId === id)?.sw
 
   // One subscription per event for the page, routed by overlay: the host
   // delivers an event once per subscription.
   await client.subscribe(['overlay.request'], (_name, params) => {
     const req = params as OverlayRequestEvent
-    // Not loaded means not wanted yet: the request goes unanswered.
-    byId(req.overlayId)?.onRequest(req)
+    // Kept by the switch until the overlay's code is loaded.
+    byId(req.overlayId)?.request(req)
   })
   await client.subscribe(['overlay.state'], (_name, params) => {
     const st = params as OverlayStateEvent
-    switches.find((s) => s.f.overlayId === st.overlayId)?.sw.hostVisible(st.visible)
-    byId(st.overlayId)?.onState(st)
+    byId(st.overlayId)?.state(st)
   })
   // The host's visibility at start-up, so a switch calls setVisibility (a
   // config save) only when it must. Unknown, the first change sets it.
   try {
-    for (const o of await client.overlays.list()) switches.find((s) => s.f.overlayId === o.id)?.sw.hostVisible(o.visible)
+    for (const o of await client.overlays.list()) byId(o.id)?.hostVisible(o.visible)
   } catch (e) {
     console.debug('pirate overlays: overlay state not read', e)
   }
