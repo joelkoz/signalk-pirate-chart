@@ -3,6 +3,24 @@
 Release notes for each version are on the
 [GitHub Releases page](https://github.com/joelkoz/signalk-pirate-chart/releases).
 
+## 0.14.0
+
+Thanks to [marcelrv](https://github.com/marcelrv) and
+[humppafreak](https://github.com/humppafreak) for the new features in this
+release.
+
+- **Pirate compass.** While Pirate Mode is on, a compass rose topped by a
+  pirate sits in the bottom-left corner of Freeboard-SK and turns with the
+  chart in head-up mode.
+- **Sea monsters.** Every half minute to minute and a half while Pirate Mode is
+  on, a sea serpent, kraken, whale or shark surfaces in the open water of your
+  pirate chart, swims a little and sinks again.
+- Both are on by default, with switches on the Configuration page. They need a
+  Freeboard-SK that supports Plotter Extensions map overlays (3.4 or later).
+- **More compass roses.** Roses painted into the chart now show at every zoom.
+  **Re-roll** your existing charts to get them.
+- The map for a new chart opens at your boat's position.
+
 ## 0.13.0
 
 - **Also replaces.** The **i** button under each symbol can now add other
