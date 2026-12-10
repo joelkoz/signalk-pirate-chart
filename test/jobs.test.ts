@@ -74,6 +74,7 @@ test('a chart set downloads, renders on workers, and becomes ready', async () =>
   const released: string[] = []
   const jobs = new JobRunner(store, { userAgent: 'test', workers: 2, fetchImpl: f.impl, log: () => {}, onChange: () => {}, releaseChart: (id) => released.push(id) })
   const cs = newChartSet(store, 'Big Pine')
+  assert.equal(store.chartVersion(cs.id), undefined)
   jobs.enqueue(cs.id)
   await waitFor(() => store.get(cs.id)!.state === 'ready' || store.get(cs.id)!.state === 'error')
   const done = store.get(cs.id)!
@@ -92,11 +93,19 @@ test('a chart set downloads, renders on workers, and becomes ready', async () =>
   }
   chart.close()
 
+  // The chart's tag (in its tile URL) holds while it is only saved again...
+  const version = store.chartVersion(cs.id)
+  assert.match(version!, /^[0-9a-z]+$/)
+  store.save(store.get(cs.id)!)
+  assert.equal(new Store(root).chartVersion(cs.id), version)
+
   // A re-roll re-renders from the cache without downloading again.
   store.get(cs.id)!.seed = 43
   jobs.enqueue(cs.id)
   await waitFor(() => store.get(cs.id)!.state === 'ready' && released.length === 2)
   assert.equal(f.count(), 16)
+  // ...and is new once the chart is, so browsers fetch the new tiles.
+  assert.notEqual(store.chartVersion(cs.id), version)
 
   // State survives a reload of the store.
   assert.equal(new Store(root).get(cs.id)!.state, 'ready')

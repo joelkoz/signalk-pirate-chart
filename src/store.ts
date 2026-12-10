@@ -1,5 +1,5 @@
 // Chart-set persistence: one directory per chart set under the plugin's data dir.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChartSet } from './shared/types'
 
@@ -37,6 +37,20 @@ export class Store {
       source: join(dir, 'source.mbtiles'),
       chart: join(dir, 'chart.mbtiles'),
       chartTmp: join(dir, 'chart.mbtiles.tmp')
+    }
+  }
+
+  /**
+   * A tag for the chart now served, new each time it is rendered (its file's
+   * time). Read from the file, not the chart set, so it changes at the moment
+   * the new chart is swapped in and holds for charts from older versions.
+   * None without a readable file: one bad chart must not fail the whole list.
+   */
+  chartVersion(id: string): string | undefined {
+    try {
+      return Math.floor(statSync(this.paths(id).chart).mtimeMs).toString(36)
+    } catch {
+      return undefined
     }
   }
 

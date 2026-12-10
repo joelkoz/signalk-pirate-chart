@@ -61,6 +61,13 @@ module.exports = (app: ServerAPI): Plugin => {
     app.setPluginStatus(`${ready} chart${ready === 1 ? '' : 's'} ready${busyText}`)
   }
 
+  // The tag makes a re-rolled or edited chart's tiles new to a browser that
+  // keeps the old ones for TILE_CACHE_SECONDS; the tile route ignores it.
+  const tileUrl = (id: string): string => {
+    const v = store?.chartVersion(id)
+    return `${TILE_ROUTE}/${id}/{z}/{x}/{y}${v ? `?v=${v}` : ''}`
+  }
+
   const chartResource = (cs: ChartSet): Record<string, unknown> => ({
     identifier: cs.id,
     name: chartResourceName(cs),
@@ -72,7 +79,7 @@ module.exports = (app: ServerAPI): Plugin => {
     bounds: cs.bounds,
     minzoom: cs.minzoom,
     maxzoom: cs.maxzoom,
-    url: `${TILE_ROUTE}/${cs.id}/{z}/{x}/{y}`,
+    url: tileUrl(cs.id),
     layers: [],
     attribution: ATTRIBUTION
   })
