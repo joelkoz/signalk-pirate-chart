@@ -36,6 +36,7 @@ import {
   type Path,
   samplePath,
   screenToImage,
+  viewShiftPx,
   waterQuery,
   WATER_MAX_POINTS,
   type Pt
@@ -438,6 +439,24 @@ test('a head-up turn that turns the path around on screen turns the monster, a s
   const north: Path = [[0, 100], [5, 50], [0, 0]]
   assert.equal(facingNow(1, north, 0.2), 1)
   assert.equal(facingNow(-1, north, -0.2), -1)
+})
+
+test('a view shift is how far any screen point can have moved: pan plus turn, by its size', () => {
+  const screen = { w: 800, h: 600 } // corners 500 px from the centre
+  const at = (x: number, y: number, rotation = 0) => ({ center: [x, y] as Pt, rotation })
+  const near = (got: number, want: number) => assert.ok(Math.abs(got - want) < 1e-6, `${got}, not ${want}`)
+  // 20 m per CSS px: 60 m east and 80 m south is 5 px.
+  near(viewShiftPx(at(0, 0), at(60, -80), screen, 20), 5)
+  // A turn swings the corner along its chord, the short way round, either way.
+  const deg = Math.PI / 180
+  near(viewShiftPx(at(0, 0), at(0, 0, 60 * deg), screen, 20), 500)
+  near(viewShiftPx(at(0, 0, 359 * deg), at(0, 0, 1 * deg), screen, 20), viewShiftPx(at(0, 0, 2 * deg), at(0, 0), screen, 20))
+  // Across the antimeridian a small pan stays small.
+  const world = 2 * Math.PI * 6378137
+  near(viewShiftPx(at(world / 2 - 10, 0), at(-world / 2 + 10, 0), screen, 20), 1)
+  // A jitter while following keeps a plan; a corner sweep of 5 degrees does not.
+  assert.ok(viewShiftPx(at(0, 0), at(200, 0, 1 * deg), screen, 20) < MONSTER.planShiftPx)
+  assert.ok(viewShiftPx(at(0, 0), at(0, 0, 5 * deg), screen, 20) > MONSTER.planShiftPx)
 })
 
 test('after a pan inside the margin, a screen point lands where the view is now, not where it was', () => {

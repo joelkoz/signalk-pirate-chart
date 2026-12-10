@@ -38,6 +38,7 @@ import {
   randomPath,
   samplePath,
   screenToImage,
+  viewShiftPx,
   waterQuery,
   waterTiles,
   WATER_MAX_TILES,
@@ -46,6 +47,7 @@ import {
   type Path,
   type Pt,
   type Sent,
+  type ViewAt,
   type Wait
 } from '../../src/shared/sea-monster'
 import type { ChartSet } from '../../src/shared/types'
@@ -180,22 +182,32 @@ async function haveLook(look: MonsterLook): Promise<boolean> {
   }
 }
 
-/** Counts each change of the view (`map.view`, a new request): a plan made for an older view is not used. */
-let viewRev = 0
+/** Where `req`'s view is now: as `map.view` last reported it, else as the request had it. */
+const viewOf = (req: OverlayRequestEvent): ViewAt => ({
+  center: center ?? [(req.extent[0] + req.extent[2]) / 2, (req.extent[1] + req.extent[3]) / 2],
+  rotation: turnedBy(req)
+})
 
 /**
  * Plan a surfacing for the view as it is now. Planning waits on the server
- * (the chart sets, the water check) and on pictures; if the view changes
- * meanwhile, the paths were picked for a screen that is no longer there, so
- * it plans once more for the new view, and otherwise skips this turn.
+ * (the chart sets, the water check) and on pictures; if the view moves away
+ * meanwhile (a new request, or a shift of `MONSTER.planShiftPx`), the paths
+ * were picked for a screen that is no longer there, so it plans once more for
+ * the new view, and otherwise skips this turn. A smaller shift keeps the
+ * plan: following the vessel moves the view every second or so, and a server
+ * slower than that would never get a monster.
  */
 async function plan(): Promise<Surfacing | undefined> {
   for (let tries = 0; tries < 2; tries++) {
-    const req = request
-    const rev = viewRev
-    if (!req) return undefined
-    const planned = await planFor(req)
-    if (rev === viewRev) return planned
+    if (!request) return undefined
+    const cs = await shownChart(request)
+    // As it is after that wait: the paths are picked from here on.
+    const req: OverlayRequestEvent = request
+    const view = viewOf(req)
+    const screen = screenSize(req, aspect)
+    const planned = await planFor(req, view, cs)
+    const css = req.resolution * req.pixelRatio
+    if (request === req && viewShiftPx(view, viewOf(req), screen, css) < MONSTER.planShiftPx) return planned
   }
   return undefined
 }
@@ -205,8 +217,7 @@ async function plan(): Promise<Surfacing | undefined> {
  * their points, and the first path that is open sea all along. Undefined
  * when there is nowhere to surface.
  */
-async function planFor(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
-  const cs = await shownChart(req)
+async function planFor(req: OverlayRequestEvent, at: ViewAt, cs: ChartSet | undefined): Promise<Surfacing | undefined> {
   if (!cs) return undefined
   const q = waterQuery(req.zoom, cs.minzoom, cs.maxzoom)
   if (!q) return undefined
@@ -217,15 +228,14 @@ async function planFor(req: OverlayRequestEvent): Promise<Surfacing | undefined>
   if (clearAspect(req.rotation)) aspect = screen.w / screen.h
   const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
   // The screen as it is now: moved and turned since the request, maybe.
-  const view = { ...box, rotation: turnedBy(req) }
-  const at = center
+  const view = { ...box, rotation: at.rotation }
   const onScreen: Path[] = []
   const paths: Path[] = []
   for (let i = 0; i < MONSTER.candidates; i++) {
     const p = randomPath(Math.random, screen.w, screen.h)
     if (!p) continue
     onScreen.push(p)
-    paths.push(p.map((pt) => cssToLonLat(box, screenToImage(view, screen, pt, at))) as Path)
+    paths.push(p.map((pt) => cssToLonLat(box, screenToImage(view, screen, pt, at.center))) as Path)
   }
   // Sample in lon/lat: near enough at these distances. The server reads at
   // most WATER_MAX_TILES tiles per check: drop candidates until it fits.
@@ -369,7 +379,6 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       request = req
       center = undefined
       rotation = undefined
-      viewRev++
       // The host asks only while it shows the overlay.
       shown = true
       wake()
@@ -393,7 +402,6 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
     onView: (view: MapViewEvent) => {
       center = lonLatToMerc(view.center)
       rotation = view.rotation
-      viewRev++
       wake()
       if (needsClear && active()) void clear(client)
     }

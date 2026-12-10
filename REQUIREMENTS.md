@@ -664,11 +664,13 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   corner at that rotation and the pirate upright (`rosePosition`'s
   `followsTurn`, from the first `map.view` that carries a rotation), when
   the rose moved 2 px or more or the map turned 0.5° or more since the last
-  frame (`COMPASS.followRad`). On a host without it the rose swings about the
-  screen's centre by its distance from the centre × sin 5°, so on a rotated
-  map it sits further in by whatever of that swing its inset does not
-  already cover (`turnInset`), and stays whole on screen. North-up it sits
-  exactly on its corner. (The pan-margin fallback already covers the swing.)
+  frame the host took (`COMPASS.followRad`); a refused frame does not count,
+  so the next `map.view` always sends another. On a host without it the rose
+  swings about the screen's centre by its distance from the centre × sin 5°,
+  so on a rotated map it sits further in by whatever of that swing its inset
+  does not already cover (`turnInset`), and stays whole on screen. North-up
+  it sits exactly on its corner. (The pan-margin fallback already covers the
+  swing.)
 - **When, and what it costs.** Only while Pirate Mode is on (the topmost
   pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
   default on, Configuration page) is on; otherwise its layer is hidden and
@@ -793,10 +795,13 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   about the view's centre and at the map's rotation as the last `map.view`
   reported them: a pan inside the host's margin or a turn under its
   threshold brings no new request, and a path placed for the old view could
-  start off screen. If the view changes while a plan waits on the server or
-  the pictures, it is made once more for the new view, and otherwise the
-  turn is skipped. The chart sets are read afresh for each plan, so a chart
-  that finished re-rendering, or was edited to new bounds, counts at once.
+  start off screen. If the view moves away while a plan waits on the server
+  or the pictures (a new request, or a pan and turn that shift the screen by
+  `MONSTER.planShiftPx`, 35 CSS px, or more), it is made once more for the
+  new view, and otherwise the turn is skipped; a smaller shift keeps the
+  plan, so following the vessel on a slow server still gets a monster. The
+  chart sets are read afresh for each plan, so a chart that finished
+  re-rendering, or was edited to new bounds, counts at once.
   Across the antimeridian the host's padded image runs past ±180°: the path
   keeps its longitudes continuous (so it is sampled the short way), the
   water check is sent them wrapped into -180..180, the monster is drawn in

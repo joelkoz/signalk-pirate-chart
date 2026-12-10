@@ -20,6 +20,8 @@ export const MONSTER = {
   maxPathPx: 260,
   /** Keep the whole path this far inside the view, CSS px. */
   marginPx: 70,
+  /** A view that shifts the screen less than this while a surfacing is planned keeps the plan, CSS px: half the margin. */
+  planShiftPx: 35,
   /** Open water needed around each point of the path, CSS px: about half a monster. */
   clearancePx: 50,
   /** Points of the path checked for open water. */
@@ -406,6 +408,25 @@ export function screenToImage(v: ImageBox & { rotation: number }, screen: { w: n
     oy = -(center[1] - (v.extent[1] + v.extent[3]) / 2) / css
   }
   return [(v.extent[2] - v.extent[0]) / css / 2 + ox + c * dx + s * dy, (v.extent[3] - v.extent[1]) / css / 2 + oy - s * dx + c * dy]
+}
+
+/** Where the view is: its centre (EPSG:3857 metres) and the map's rotation. */
+export interface ViewAt {
+  center: Pt
+  rotation: number
+}
+
+/**
+ * The furthest (CSS px) any point of the screen can have shifted between two
+ * views at the same zoom, `css` metres per CSS px: how far the centre moved,
+ * plus how far a turn swings the screen's corner.
+ */
+export function viewShiftPx(a: ViewAt, b: ViewAt, screen: { w: number; h: number }, css: number): number {
+  let mx = b.center[0] - a.center[0]
+  mx -= WORLD_M * Math.round(mx / WORLD_M)
+  const turn = b.rotation - a.rotation
+  const half = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) / 2
+  return Math.hypot(mx, b.center[1] - a.center[1]) / css + Math.hypot(screen.w, screen.h) * Math.sin(half)
 }
 
 /**
