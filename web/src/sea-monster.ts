@@ -72,6 +72,8 @@ let request: OverlayRequestEvent | undefined
 let center: Pt | undefined
 /** The map's rotation now, when the host reported it since `request`. */
 let rotation: number | undefined
+/** The last frame of a surfacing was not taken: the next chance sends an empty one. */
+let needsClear = false
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
 /** Whether the monster is wanted, and the page's pirate-chart reader. */
@@ -271,14 +273,23 @@ async function animate(client: ExtensionClient): Promise<void> {
   )
   surfacing = undefined
   // Leave the water empty. This frame too waits its turn, and is tried again
-  // (paced the same way, so a long glide is waited out) until the host takes
+  // (paced the same way, so a short glide is waited out) until the host takes
   // it, or the last frame would stay up until the next request.
-  for (let tries = 0; tries < MONSTER.clearTries && shown; tries++) {
+  needsClear = true
+  for (let tries = 0; tries < MONSTER.clearTries && shown && needsClear; tries++) {
     await pause(wait)
-    const sent = await send(client)
-    if (sent === 'accepted' || sent === 'skipped') break
-    wait = pacer.next(sent, performance.now())
+    wait = pacer.next(await clear(client), performance.now())
   }
+  // Still not taken (the map held or dragged for longer): `map.view` tries
+  // again once the view settles, and any request's answer is empty anyway.
+}
+
+/** Send the empty frame a surfacing ends with, if it is still owed. */
+async function clear(client: ExtensionClient): Promise<Sent> {
+  if (!needsClear || surfacing) return 'skipped'
+  const sent = await send(client)
+  if (sent === 'accepted' || sent === 'skipped') needsClear = false
+  return sent
 }
 
 /** The next surfacing's timer; runs only while the monster is wanted. */
@@ -335,7 +346,10 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       shown = true
       wake()
       if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
-      void send(client, req)
+      void send(client, req).then((sent) => {
+        // The answer to a request with no surfacing on is the empty frame.
+        if (sent === 'accepted' && !surfacing) needsClear = false
+      })
     },
     onState: (st) => {
       shown = st.visible && !st.suspended
@@ -352,6 +366,7 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       center = lonLatToMerc(view.center)
       rotation = view.rotation
       wake()
+      if (needsClear && active()) void clear(client)
     }
   }
 }
