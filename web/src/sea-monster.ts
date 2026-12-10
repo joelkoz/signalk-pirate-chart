@@ -249,7 +249,7 @@ async function animate(client: ExtensionClient): Promise<void> {
     if (wait === 'settle') stats.settles++
   }
   const secs = (performance.now() - begun) / 1000
-  console.info(
+  console.debug(
     `sea-monster: ${stats.accepted} frames in ${secs.toFixed(1)} s (${(stats.accepted / secs).toFixed(1)} fps; ` +
       `granted every ${liveMs} ms; ${stats.throttled} throttled, ${stats.refused} refused, ${stats.settles} waits for the view)`
   )
