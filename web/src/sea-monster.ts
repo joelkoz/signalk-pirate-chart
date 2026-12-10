@@ -90,8 +90,8 @@ const active = (): boolean => shown && context?.wanted() === true
 /** The map's rotation now: as `map.view` last reported it, else as the request had it. */
 const turnedBy = (req: OverlayRequestEvent): number => rotation ?? req.rotation
 
-/** The current frame: the surfacing at this moment, or nothing. */
-function frame(req: OverlayRequestEvent): ImageBitmap {
+/** The current frame: the surfacing at this moment, or nothing (`empty`). */
+function frame(req: OverlayRequestEvent): { image: ImageBitmap; empty: boolean } {
   if (!canvas) canvas = new OffscreenCanvas(req.width, req.height)
   if (canvas.width !== req.width || canvas.height !== req.height) {
     canvas.width = req.width
@@ -113,7 +113,7 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
       rotation: turned
     })
   }
-  return canvas.transferToImageBitmap()
+  return { image: canvas.transferToImageBitmap(), empty: !surfacing }
 }
 
 /**
@@ -122,24 +122,30 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
  * request. Says whether the host took it.
  */
 function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise<Sent> {
-  const result = sending.then(async (): Promise<Sent> => {
+  return sendFrame(client, answering).then((r) => r.sent)
+}
+
+/** `send`, also saying whether the frame was empty when it was drawn. */
+function sendFrame(client: ExtensionClient, answering?: OverlayRequestEvent): Promise<{ sent: Sent; empty: boolean }> {
+  const result = sending.then(async (): Promise<{ sent: Sent; empty: boolean }> => {
     const req = answering ?? request
-    if (!req || !shown || (answering && !context?.wanted())) return 'skipped'
-    let image: ImageBitmap
+    if (!req || !shown || (answering && !context?.wanted())) return { sent: 'skipped', empty: false }
+    let drawn: { image: ImageBitmap; empty: boolean }
     try {
-      image = frame(req)
+      drawn = frame(req)
     } catch (e) {
       // Never leave the queue failed: the next frame must still go.
       console.warn('sea-monster: frame not drawn', e)
-      return 'refused'
+      return { sent: 'refused', empty: false }
     }
+    const { image, empty } = drawn
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
-      return r.accepted ? 'accepted' : r.reason === 'overlays.throttled' ? 'throttled' : 'refused'
+      return { sent: r.accepted ? 'accepted' : r.reason === 'overlays.throttled' ? 'throttled' : 'refused', empty }
     } catch (e) {
       image.close()
       console.warn('sea-monster: frame not taken', e)
-      return 'refused'
+      return { sent: 'refused', empty }
     }
   })
   sending = result.then(() => undefined)
@@ -287,8 +293,9 @@ async function animate(client: ExtensionClient): Promise<void> {
 /** Send the empty frame a surfacing ends with, if it is still owed. */
 async function clear(client: ExtensionClient): Promise<Sent> {
   if (!needsClear || surfacing) return 'skipped'
-  const sent = await send(client)
-  if (sent === 'accepted' || sent === 'skipped') needsClear = false
+  const { sent, empty } = await sendFrame(client)
+  // Settled by a frame drawn empty (a new surfacing may have begun meanwhile), or when there is nothing to send to.
+  if ((sent === 'accepted' && empty) || sent === 'skipped') needsClear = false
   return sent
 }
 
@@ -346,9 +353,9 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       shown = true
       wake()
       if (req.liveInterval) liveMs = Math.max(req.liveInterval, MONSTER.liveIntervalMs)
-      void send(client, req).then((sent) => {
-        // The answer to a request with no surfacing on is the empty frame.
-        if (sent === 'accepted' && !surfacing) needsClear = false
+      void sendFrame(client, req).then(({ sent, empty }) => {
+        // An answer drawn empty (no surfacing on) is the empty frame.
+        if (sent === 'accepted' && empty) needsClear = false
       })
     },
     onState: (st) => {
