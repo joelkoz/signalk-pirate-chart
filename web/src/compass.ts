@@ -35,7 +35,7 @@ let shown = false
 let context: Pick<RuntimeContext, 'wanted' | 'followsView'> = { wanted: () => false, followsView: false }
 /** Screen width / height, from the last request that showed it clearly. */
 let aspect = 16 / 10
-/** Where the rose was last drawn, in image CSS px, at which map rotation, and for which request. */
+/** Where the rose was last drawn, in image CSS px, at which map rotation, and for which request; nothing once the host refused that frame. */
 let drawn: { req: OverlayRequestEvent; at: [number, number]; rotation: number } | undefined
 let canvas: OffscreenCanvas | undefined
 /** The rose, drawn once per pixel ratio. */
@@ -112,7 +112,11 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent, retrying
     }
     try {
       const r = await client.overlays.frame({ overlayId: OVERLAY, requestId: answering?.requestId, extent: req.extent, image })
-      if (r.accepted || answering) return
+      if (r.accepted) return
+      // Not on screen, so `follow` must not take it as drawn: the next
+      // `map.view` sends another, however little the view moved.
+      drawn = undefined
+      if (answering) return
       // Throttled: the host takes a live frame only so often, and none while
       // the view moves. Try once more shortly; if the view was moving, the
       // `map.view` it sends on settling brings another frame anyway, so a
@@ -126,6 +130,7 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent, retrying
       }
     } catch (e) {
       image.close()
+      drawn = undefined
       console.warn('compass: frame not taken', e)
     }
   })
