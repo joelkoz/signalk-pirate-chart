@@ -134,7 +134,8 @@ function send(client: ExtensionClient, answering?: OverlayRequestEvent): Promise
 /** The topmost shown pirate chart that overlaps the view. */
 async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
   if (!context) return undefined
-  const { charts, sets } = await context.pirate()
+  // Fresh: a set that finished re-rendering, or was edited to new bounds, keeps its id.
+  const { charts, sets } = await context.pirate({ fresh: true })
   // Only sets the water check answers for: a name is not unique, and a set re-rendering keeps hasChart.
   const ready = sets.filter((s) => s.hasChart && s.state === 'ready')
   for (const entry of charts) {

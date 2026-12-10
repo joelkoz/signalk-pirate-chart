@@ -31,8 +31,12 @@ export interface RuntimeContext {
   wanted: () => boolean
   /** The host reports where the view settles (`map.view`). */
   followsView: boolean
-  /** The host's pirate charts, read through the page's one cache. */
-  pirate: () => Promise<PirateCharts>
+  /**
+   * The host's pirate charts, read through the page's one cache; `fresh`
+   * fetches the plugin's chart sets again even when the host's chart ids have
+   * not changed (a set finished re-rendering, or was edited to new bounds).
+   */
+  pirate: (opts?: { fresh?: boolean }) => Promise<PirateCharts>
 }
 
 export type RuntimeFactory = (client: ExtensionClient, ctx: RuntimeContext) => OverlayRuntime
@@ -49,17 +53,17 @@ export interface PirateCharts {
 /**
  * Reads the host's pirate charts. The chart list is the host's own, so a read
  * costs no request to the server; the plugin's chart sets are fetched again
- * only when the host's chart ids change.
+ * when the host's chart ids change, or when asked for `fresh`.
  */
-export function pirateChartReader(client: ExtensionClient): () => Promise<PirateCharts> {
+export function pirateChartReader(client: ExtensionClient): (opts?: { fresh?: boolean }) => Promise<PirateCharts> {
   let cache: { key: string; sets: ChartSet[] } | undefined
-  return async () => {
+  return async (opts = {}) => {
     const list = await client.chart.list()
     const key = list
       .map((c) => c.id)
       .sort()
       .join('\n')
-    if (cache?.key !== key) cache = { key, sets: await listChartSets() }
+    if (opts.fresh || cache?.key !== key) cache = { key, sets: await listChartSets() }
     const charts = pirateCharts(list, cache.sets)
     return { charts, sets: cache.sets, on: isPirateModeOn(charts) }
   }
