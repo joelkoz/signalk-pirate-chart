@@ -44,10 +44,14 @@ export class Store {
    * A tag for the chart now served, new each time it is rendered (its file's
    * time). Read from the file, not the chart set, so it changes at the moment
    * the new chart is swapped in and holds for charts from older versions.
+   * None without a readable file: one bad chart must not fail the whole list.
    */
   chartVersion(id: string): string | undefined {
-    const st = statSync(this.paths(id).chart, { throwIfNoEntry: false })
-    return st && Math.floor(st.mtimeMs).toString(36)
+    try {
+      return Math.floor(statSync(this.paths(id).chart).mtimeMs).toString(36)
+    } catch {
+      return undefined
+    }
   }
 
   list(): ChartSet[] {

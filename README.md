@@ -34,11 +34,11 @@ Each chart in the list has these buttons:
 
 - **Edit** changes its name, zoom range or area: add or remove squares as when
   you made it. Only map data the chart doesn't already have is downloaded, the
-  part you had looks the same, and the old chart stays on screen until the new
-  one is ready.
+  part you had looks the same, and the old chart stays in use until the new
+  one is ready. Reload Freeboard-SK to see the new one.
 - **Re-roll** redraws it with its palms (on land, close in) and compass roses
-  (in open water) in new places, without downloading anything
-  again.
+  (in open water) in new places, without downloading anything again. Reload
+  Freeboard-SK once it's done.
 - **Cancel** while it's downloading or drawing, **Retry** if it failed or was
   cancelled, and **Delete**.
 
