@@ -11,6 +11,7 @@ import {
   SCALE_MIN,
   scaleFactor,
   PIRATE_COMPASS_TEXT,
+  SEA_MONSTER_TEXT,
   USE_FANTASY_SYMBOLS_TEXT,
   type PluginSettings,
   type SymbolGroupInfo,
@@ -96,6 +97,15 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
       <div class="sym-groups">${groups.map(groupBox).join('')}</div>
       <datalist id="fsk-ids">${FSK_OVERRIDE_GROUPS.flatMap((g) => g.ids.map((i) => `<option value="fsk:${esc(i)}" label="${esc(g.title)}"></option>`)).join('')}</datalist>
       <fieldset class="group">
+        <legend>Sea monster</legend>
+        <label class="setting">
+          <span class="switch" title="${esc(SEA_MONSTER_TEXT.title)}">
+            <input type="checkbox" id="set-seaMonster" aria-label="${esc(SEA_MONSTER_TEXT.title)}" /><span></span>
+          </span>
+          <span><strong>${esc(SEA_MONSTER_TEXT.title)}</strong><br /><span class="hint">${esc(SEA_MONSTER_TEXT.description)}</span></span>
+        </label>
+      </fieldset>
+      <fieldset class="group">
         <legend>Pirate compass</legend>
         <label class="setting">
           <span class="switch" title="${esc(PIRATE_COMPASS_TEXT.title)}">
@@ -123,8 +133,9 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
   const q = <T extends Element>(sel: string): T => card.querySelector<T>(sel)!
   const msg = q<HTMLParagraphElement>('#set-msg')
   const workers = q<HTMLInputElement>('#set-renderWorkers')
-  const compass = q<HTMLInputElement>('#set-pirateCompass')
   const useAll = q<HTMLInputElement>('#set-useFantasySymbols')
+  const monster = q<HTMLInputElement>('#set-seaMonster')
+  const compass = q<HTMLInputElement>('#set-pirateCompass')
   const showUseAll = (): void => {
     useAll.checked = draft.useFantasySymbols
     q('.sym-groups').classList.toggle('all-off', !draft.useFantasySymbols)
@@ -188,6 +199,7 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
 
   for (const id of info.keys()) showSymbol(id)
   workers.value = String(draft.renderWorkers)
+  monster.checked = draft.seaMonster
   compass.checked = draft.pirateCompass
   showUseAll()
   showCounts()
@@ -197,6 +209,7 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
     if (t.dataset.on) draft.symbols[t.dataset.on].enabled = t.checked
     else if (t.dataset.scale) draft.symbols[t.dataset.scale].scale = Number(t.value)
     else if (t === workers) draft.renderWorkers = Number(workers.value)
+    else if (t === monster) draft.seaMonster = monster.checked
     else if (t === compass) draft.pirateCompass = compass.checked
     else if (t === useAll) {
       draft.useFantasySymbols = useAll.checked

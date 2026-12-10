@@ -18,10 +18,10 @@ export const COMPASS = {
   pirateWidth: 1.6,
   /** How far the pirate's bottom (the cutlass) comes down over the rope, as a share of the radius. */
   pirateOverlap: 0.08,
-  /** How often the runtime re-reads whether it should show (Pirate Mode; the setting while it is on). */
-  recheckMs: 10_000,
   /** A view change that moves the rose less than this (CSS px) sends no new frame. */
-  followPx: 2
+  followPx: 2,
+  /** …and turns the map less than this (radians), so the pirate stays upright to within it. */
+  followRad: (0.5 * Math.PI) / 180
 } as const
 
 /**
@@ -129,12 +129,12 @@ export function panMargin(screen: Size, rotation: number): Size {
 }
 
 /**
- * How much further in the rose sits on a rotated map, in screen CSS px. The
- * host asks for a new image only once the rotation has moved more than 5°,
- * and `map.view` carries no rotation, so until then the image turns with the
- * map and the rose swings about the screen's centre: by its distance from the
- * centre times sin 5°. Whatever of that swing the rose's own inset does not
- * already cover moves it in, so it stays whole on screen.
+ * How much further in the rose sits on a rotated map, in screen CSS px, on a
+ * host whose `map.view` carries no rotation. The host asks for a new image
+ * only once the rotation has moved more than 5°, so until then the image
+ * turns with the map and the rose swings about the screen's centre: by its
+ * distance from the centre times sin 5°. Whatever of that swing the rose's own
+ * inset does not already cover moves it in, so it stays whole on screen.
  */
 export function turnInset(screen: Size, r: number = COMPASS.radius): Size {
   const s = Math.sin(HOST_PAD.swingRad)
@@ -160,6 +160,12 @@ export interface RoseOptions {
    * image cannot carry it off screen.
    */
   panMargin?: boolean
+  /**
+   * Set when the host reports the map's rotation in `map.view` and `v.rotation`
+   * is the rotation now: each settled turn then brings a frame drawn for it,
+   * so the rose needs no turn inset and sits exactly on its corner.
+   */
+  followsTurn?: boolean
 }
 
 /**
@@ -167,7 +173,9 @@ export interface RoseOptions {
  * goes: `insetX` from the screen's left edge and `insetY` from its bottom.
  * The screen's centre is the view's centre (the image's centre unless
  * `center` says otherwise); a screen offset turns by the map rotation into the
- * north-up image. Kept inside the image, so the rose is always drawn whole.
+ * north-up image. `v.rotation` may be the map's rotation now, not the
+ * request's: the image is north-up whatever it was asked at. Kept inside the
+ * image, so the rose is always drawn whole.
  */
 export function rosePosition(v: CompassView, screen: Size, r: number = COMPASS.radius, opts: RoseOptions = {}): [number, number] {
   const css = v.resolution * v.pixelRatio
@@ -186,7 +194,7 @@ export function rosePosition(v: CompassView, screen: Size, r: number = COMPASS.r
   // (head-up) can turn under the host's threshold with no new image.
   let margin: Size = { w: 0, h: 0 }
   if (opts.panMargin) margin = panMargin(screen, v.rotation)
-  else if (v.rotation !== 0) margin = turnInset(screen, r)
+  else if (v.rotation !== 0 && !opts.followsTurn) margin = turnInset(screen, r)
   // Screen offset from the centre, y up (map convention).
   const dx = -screen.w / 2 + COMPASS.insetX + margin.w
   const dy = -(screen.h / 2 - COMPASS.insetY - margin.h)

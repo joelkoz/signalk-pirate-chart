@@ -223,3 +223,34 @@ test('the compass pictures are WebPs with alpha, of the sizes the catalog states
   assert.ok(ROSE_ART.ringPx < ROSE_ART.size / 2, 'the ring fits inside the picture')
   assert.deepEqual(webpSize(PIRATE_ART.file), [PIRATE_ART.width, PIRATE_ART.height])
 })
+
+test('rose: when the host reports the turn, it sits exactly on its corner at the rotation now, with no turn inset', () => {
+  for (const [w, h] of SCREENS) {
+    for (const d of [0, 3, 30, 90, 160, 250, 357]) {
+      const v = hostRequest(w, h, deg(d))
+      const screen = screenSize(v, w / h)
+      // The map turned under the host's threshold: no new request, only map.view.
+      for (const turn of [-4.9, -1, 0, 1, 4.9]) {
+        const now = { ...v, rotation: v.rotation + deg(turn) }
+        const want = screenToImage(now, w, h, [COMPASS.insetX, h - COMPASS.insetY])
+        const got = rosePosition(now, screen, COMPASS.radius, { followsTurn: true })
+        assert.ok(Math.hypot(got[0] - want[0], got[1] - want[1]) < 2, `${w}×${h} at ${d}° turned ${turn}°: ${got.map(Math.round)} vs ${want.map(Math.round)}`)
+        // Whole on screen, as drawn for this rotation.
+        const [sx, sy] = imageToScreen(now, w, h, got)
+        assert.ok(sx >= COMPASS.radius - 0.5 && sy <= h - COMPASS.radius + 0.5, `${w}×${h} at ${d}° turned ${turn}°`)
+      }
+    }
+  }
+})
+
+test('pirate: upright on screen at the rotation now', () => {
+  const v = hostRequest(1280, 800, deg(30))
+  const now = { ...v, rotation: deg(34) }
+  const at = rosePosition(now, screenSize(v), COMPASS.radius, { followsTurn: true })
+  const p = piratePosition(now, at)
+  assert.equal(p.angle, -deg(34))
+  // Straight above the rose on screen.
+  const [rx, ry] = imageToScreen(now, 1280, 800, at)
+  const [px, py] = imageToScreen(now, 1280, 800, [p.x, p.y])
+  assert.ok(Math.abs(px - rx) < 1e-6 && py < ry)
+})

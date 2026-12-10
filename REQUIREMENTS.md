@@ -290,7 +290,9 @@ parchment halo.
 - Fonts bundled under `assets/fonts/` with their OFL licence files: IM Fell
   English (names), IM Fell English SC (sea names), IM Fell DW Pica Italic
   (islands, bays). No system fonts.
-- Sprites are vector paths in code (compass rose, palm).
+- Sprites are vector paths in code (compass rose, palm). The sea monster
+  overlay's painted pictures (§12.7) are not part of the chart and are the one
+  raster exception.
 
 ### 6.8 Off the main thread
 
@@ -346,6 +348,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols` | read | the symbol catalog by group, for the configuration page (§10) |
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
+| GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -366,6 +369,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
+| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -622,7 +626,7 @@ compass drawn by the plugin as a map overlay, 2026-12-06). The host's own north
 arrow stays as it is; the Plotter Extensions API cannot replace it.
 
 - **How.** An image overlay, `pirate-compass` (band `aboveResources`), drawn
-  by its own background runtime, `web/compass.html`. Manifest capabilities
+  by the plugin's one overlay runtime (§12.8). Manifest capabilities
   `background.iframe`, `overlays.image` and `map` are optional: a host
   without the first two still gets the widget; without `map` the rose sits
   further in (see *Following the view*).
@@ -653,38 +657,31 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   image overlays (3.4+) emits `map.view` (3.1+), so `map` is taken to mean
   the event comes.
 - **Turning.** On a rotated map (head-up) the host asks for a new image only
-  once the rotation has moved more than 5°, and `map.view` carries no
-  rotation; until then the rose swings about the screen's centre by its
-  distance from the centre × sin 5°. On a rotated map the rose sits further
-  in by whatever of that swing its inset does not already cover
-  (`turnInset`), so it stays whole on screen. North-up it sits exactly on its
-  corner. (The pan-margin fallback already covers the swing.)
+  once the rotation has moved more than 5°; until then it turns the last
+  image with the map. A host that reports the map's `rotation` in `map.view`
+  (signalk-plotterext-bus 0.31+) says how far it has turned once the view
+  settles: the runtime then sends a live frame with the rose drawn on its
+  corner at that rotation and the pirate upright (`rosePosition`'s
+  `followsTurn`, from the first `map.view` that carries a rotation), when
+  the rose moved 2 px or more or the map turned 0.5° or more since the last
+  frame (`COMPASS.followRad`). On a host without it the rose swings about the
+  screen's centre by its distance from the centre × sin 5°, so on a rotated
+  map it sits further in by whatever of that swing its inset does not
+  already cover (`turnInset`), and stays whole on screen. North-up it sits
+  exactly on its corner. (The pan-margin fallback already covers the swing.)
 - **When, and what it costs.** Only while Pirate Mode is on (the topmost
   pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
-  default on, Configuration page) is on. The overlay is declared hidden; the
-  runtime shows it (`overlays.setVisibility`) when it becomes wanted and hides
-  it when it no longer is, after one empty live frame. It reads the host's
-  visibility for the overlay at start-up (`overlays.list`) and follows
-  `overlay.state`, and calls `setVisibility` only when that differs, since
-  each call is a config save on the host: a client that loads with Pirate
-  Mode off and the overlay already hidden saves nothing. Hidden, the host asks
-  for no frames and the overlay takes none of the host's active-overlay
-  slots; requests that still arrive while it is not wanted go unanswered.
-  The runtime acts only on a change, so a user who hides the layer by hand
-  while Pirate Mode is on keeps it hidden until the next change; the setting
-  is the real off switch. The pictures load the first time it is wanted. The
-  runtime follows `chart.visibility` / `chart.order` events and checks every
-  10 s: the host's own chart list each time, the plugin's chart sets only when
-  the host's chart ids change, and the setting only while Pirate Mode is on.
-  A check asked for while one runs runs once more after it, so the last
-  event of a Pirate Mode tap is not missed. The background runtime itself
-  still loads in every client of a host that runs background iframes.
+  default on, Configuration page) is on; otherwise its layer is hidden and
+  costs nothing (§12.8). Before it hides, one empty live frame is sent. The
+  pictures and the compass's code load the first time it is wanted.
 - **The pirate.** Above the rose, a pirate (a skull with an eye patch in a
   tricorn, over a cutlass) stays upright on screen whatever the map's
-  rotation: it is drawn turned back by the request's rotation, centred above
-  the rose with its cutlass just over the rope, 1.6 × the rose's radius wide
-  (`piratePosition`, `pirateSize`). Between new images (turns under the
-  host's 5° threshold) it can lean by up to that much.
+  rotation: it is drawn turned back by the map's rotation (the one `map.view`
+  last reported, else the request's), centred above the rose with its
+  cutlass just over the rope, 1.6 × the rose's radius wide
+  (`piratePosition`, `pirateSize`). On a host that does not report the
+  rotation, it can lean between new images (turns under the host's 5°
+  threshold) by up to that much.
 - **Look.** Two painted pictures: `assets/compass-rose.webp` (384 px square,
   north up, centred on the dial; `ROSE_ART` gives the rope ring's radius), a
   watercolour 16-point rose in a knotted rope ring with the skull and
@@ -692,11 +689,14 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   Both are drawn with a soft shadow; the rose once per pixel ratio, then
   copied into each frame. Without the pictures the frames stay empty.
 - **Known limits.** During a pan, zoom or turn the host moves the last image
-  with the map, so the rose slides and snaps back once the view settles. In
-  head-up, a turn under the host's 5° threshold earns no new request and
-  `map.view` carries no rotation, so until the next request the rose can sit
-  a little along an arc from its corner and lean by up to that much;
-  `turnInset` keeps it whole on screen. Vessels and AIS targets are drawn
+  with the map, so the rose slides and snaps back once the view settles; in
+  head-up it can swing a little toward the screen's edge until then. The
+  host reports a settled view only when the rendered bounds change, so a turn
+  that leaves them as they were (from +θ to −θ about an unmoved centre) is
+  not followed until the next change. On a host whose `map.view` carries no
+  rotation, a turn under the host's 5° threshold earns no new request, so
+  until the next one the rose can sit a little along an arc from its corner
+  and lean by up to that much; `turnInset` keeps it whole on screen. Vessels and AIS targets are drawn
   above overlays and can cover it.
 
 Tests: the screen size read back from a request built as Freeboard-SK builds
@@ -704,12 +704,237 @@ it, at any clear angle and (with the aspect) near 45°; the rose on its screen
 corner at any rotation; on the corner of a view that moved inside the
 host's margin, at any rotation and across the antimeridian; with the pan
 margin, still on screen after a margin-sized pan; on a rotated map, still
-whole on screen after a 5° turn either way, at common screen sizes; north-up
+whole on screen after a 5° turn either way, at common screen sizes; when the
+host reports the turn, exactly on its corner at the rotation now, with the
+pirate upright and straight above it; north-up
 exactly on its corner; never off the image; the
 pirate straight above it and upright at any rotation; `mercator`; the
 pictures' sizes; the setting; the manifest. The test's fake host hard-codes
 Freeboard-SK's padding (10 %, 5°) rather than reading `HOST_PAD`, so a change
 on either side shows.
+
+### 12.7 Sea monster overlay (Plotter Extensions)
+
+Now and then a sea monster surfaces in the open water of a shown pirate chart,
+picked at random each time: a sea serpent, a kraken (with a rum bottle or a
+tricorn), a whale (spout and Jolly Roger) or a shark (eyepatch and earring).
+It is an animated **image overlay** (`overlays.image`, with live frames)
+drawn by the plugin's one overlay runtime (`background.iframe`, §12.8).
+These capabilities are `optional` in the manifest: a host without them still
+gets the Pirate Mode widget, just no monster. The rules and the art catalog
+live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
+
+- **Art.** Painted pictures in `assets/monsters/*.webp` (transparent, facing
+  right, ~400 px wide, under 120 KB each), listed in `MONSTER_ART` with their
+  size and **water line**, the row where the body meets the water. A kind has
+  one or more looks (the kraken's bottle or hat, picked at random); a look has
+  optionally a surfacing pose (the shark's fins, the serpent roaring, the
+  whale's back like an island, the kraken's arms coming up from its
+  whirlpool), optionally a burst pose (the shark low in the water, before it swims lunging), the pose it swims
+  in, optionally a pre-dive pose (the shark banking, the whale rolling
+  head-down), and optionally a diving pose (a tail, fluke or arms going under; all four have
+  one, the kraken's whirlpool picture serving as both its surfacing and its
+  diving pose). The pictures are AI-generated (Google Gemini) and supplied by the
+  contributor for this project; they are the one exception to code-drawn art
+  (§6.7), since the overlay is not part of the chart tiles.
+- **Drawing.** Each picture is split at its water line. The body above it
+  rises out of the sea, clipped at the line, with a gentle bob and rock; it
+  runs 10 image px past the line, under the painted water, so no seam opens.
+  The painted water below the line stays put and fades in. It rises in its
+  surfacing pose and holds it until 27% of the surfacing (well after it is
+  up), then changes to its swimming pose; one with a burst pose shows that
+  first, until 38%. From 66% one with a pre-dive pose shows it; at 76%,
+  still fully up, it changes to its diving pose, the pose that slides
+  under. Each change of pose is a cut of about 0.1 s (`POSE_CUT`), never a
+  slow blend, which would show two half-clear monsters on top of each
+  other; only the painted water under the poses blends, over about 0.8 s
+  (`WATER_BLEND`). A surfacing faces one way
+  throughout: mirrored if its path ends left of where it starts **on
+  screen** (on a rotated map that is not west), never flipped mid-swim, even
+  where the curve swings past the vertical. Only a head-up turn that turns
+  the path around on screen (more than 30° past the vertical the other
+  way, `facingNow`) turns it, so it never swims backwards. Each kind has a
+  width on screen (130–150 CSS px), whatever the zoom.
+- **Upright at any rotation.** The host turns the north-up image with the
+  map, so the monster (and its ripple rings) is drawn turned back by the
+  map's rotation, like the compass's pirate (§12.6): the one `map.view` last
+  reported, else the request's. In head-up it swims upright with its water
+  line level. On a host that does not report the rotation, it can lean
+  between new images (turns under the host's 5° threshold) by up to that
+  much.
+
+- **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
+  on and the `seaMonster` setting (§10, a switch on the Configuration page)
+  is on, and the host shows the overlay (visible, not suspended); otherwise
+  its layer is hidden and costs nothing (§12.8). Its `preferredLiveInterval`
+  (66 ms) makes it the host's one animated overlay (Freeboard-SK animates one
+  at a time, `MAX_ANIMATED_OVERLAYS`) whenever it is shown: all of a Pirate
+  Mode session with the setting on, not only while it surfaces, since
+  hiding it between surfacings would save the host's config each time. It
+  also takes an active-overlay slot beside the compass's (two of the four).
+  That is by choice: Pirate Mode is a view for guests, where wind particles
+  or currents animating under a sea serpent are not needed. Hidden (Pirate
+  Mode or the setting off) it gives both slots back.
+  Turning off stops a surfacing and sends one empty live frame. The
+  monster's code loads the first time it is wanted, its surfacing timer runs
+  only while it is wanted, and a look's pictures load the first time that
+  look surfaces; if they can't be loaded it skips the turn. A surfacing lasts 9 s: it rises and fades in (first 15%), swims
+  along its path, and sinks and fades out (last 20%). A ripple ring spreads
+  as it surfaces and as it sinks, centred under the visible body of the
+  pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
+  with it.
+- **Where.** Only over the topmost **shown** pirate chart that overlaps the
+  view, so it follows Pirate Mode and the host's chart list without its own
+  switch. The path is a quadratic Bézier, 160–260 CSS px long, bent sideways,
+  its ends kept 70 px inside the **screen**. The host's image is padded
+  beyond the screen and, on a rotated map, is the north-up box around it, so
+  the path is picked on the screen (its size read back from the request with
+  the compass's `screenSize`) and turned into the image (`screenToImage`),
+  about the view's centre and at the map's rotation as the last `map.view`
+  reported them: a pan inside the host's margin or a turn under its
+  threshold brings no new request, and a path placed for the old view could
+  start off screen. If the view changes while a plan waits on the server or
+  the pictures, it is made once more for the new view, and otherwise the
+  turn is skipped. The chart sets are read afresh for each plan, so a chart
+  that finished re-rendering, or was edited to new bounds, counts at once.
+  Across the antimeridian the host's padded image runs past ±180°: the path
+  keeps its longitudes continuous (so it is sampled the short way), the
+  water check is sent them wrapped into -180..180, the monster is drawn in
+  the image's copy of the world, and a chart or view box that crosses 180°
+  (`west > east`) still counts as overlapping (`boundsOverlap`).
+  Six candidate paths are tried per surfacing
+  with **one** water check for all their points (7 per path); the first path
+  that is open water all along is used, and with none it skips this turn.
+- **Open water** means what the chart shows: the point is in the chart's
+  ocean polygons at the chart zoom nearest the view, with no coastline within
+  50 CSS px (about half a monster) (in world px at that zoom), and the whole box lies inside the
+  drawn chart. The server answers from the chart set's cached source tiles
+  (`src/water.ts`, the renderer's own geometry) and never fetches; it only
+  answers for a `ready` chart, and drops its open file when the chart is
+  re-rendered, edited, deleted or the plugin stops. It does not check when
+  the view is so far from the chart's zooms that the clearance would exceed
+  128 world px (`WATER_MAX_RADIUS`; inside the chart's zooms it is at most
+  about 71). A check decodes its tiles on the server's event loop, so it is
+  bounded: at most 42 points (`WATER_MAX_POINTS`, the six paths' samples) and
+  at most 48 distinct source tiles (`WATER_MAX_TILES`, counted with
+  `waterTiles` before any tile is read; a larger check gets a 400). A screen
+  of six paths needs about 20 tiles; the runtime drops candidate paths until
+  its check fits, which matters only when the view is well below the chart's
+  zooms.
+- **Frames.** The overlay asks for density 1 (`preferredPixelRatio`): every
+  frame covers the whole padded viewport at 15 fps for a monster about 150
+  px wide, and painted art loses little at density 1, while a high-density
+  screen draws and sends a quarter of the pixels.
+  The host asks with `overlay.request`; while wanted the runtime
+  answers every request (an empty image between surfacings) and during a surfacing sends
+  live frames, one in flight, at the host's granted `liveInterval` but never
+  faster than its own `preferredLiveInterval` of 66 ms. The host refuses a
+  live frame that comes sooner than that interval after the last one it
+  took, so the runtime paces from the last accepted frame plus a small
+  margin (8% of the interval, at least 3 ms) (`LivePacer`). It also refuses
+  every live frame while the view moves, which while it follows the vessel
+  is most of the time (Freeboard-SK glides for 90% of each position update).
+  So after a refusal the runtime tries once more after 8 ms, then waits the
+  interval, and after 3 refusals in a row waits until the view settles
+  (`map.view`, a new request, or at most 1 s) instead of drawing frames only
+  to have them thrown away. It logs the frame rate it got after each
+  surfacing (at debug level). The empty frame that ends a surfacing is paced
+  the same way and tried up to 10 times, waiting out a glide, so the last
+  frame does not stay up. If none is taken (the map held or dragged for
+  longer), it stays owed: the next settled `map.view` sends it again, and
+  the answer to any request settles it, if it was drawn empty. The path is kept in
+  lon/lat, so the monster stays put on the map while the view moves. Hidden
+  or suspended, it stops at once and drops its canvas.
+- **Not navigation data.** It is decoration in the overlay band above the
+  charts, which the host keeps below vessels, AIS targets and alarms; the
+  user can hide or fade it from the host's layer controls.
+
+Tests: the setting's default and update; all four monsters picked about
+equally, and every look of the kraken; every catalog picture is a WebP of
+its stated size with its water line in the lower half and its body
+inside it, and every file is in
+the catalog; it rises in its surfacing pose (the shark fins first, the
+serpent roaring, the whale back first, the kraken arms first); a burst pose
+follows the surfacing pose, and a pre-dive pose comes right before the
+dive, both only while fully up, and no two poses overlap; poses change in
+a cut of under two frames; live frames are paced
+past the granted interval, with one quick retry after a refusal and a wait
+for the view after three, so a host gliding after the vessel 90% of the time
+sees a few dozen refused frames per surfacing, not hundreds; a surfacing keeps one facing, from where it
+starts to where it ends, even on a curve that swings past the vertical; on a
+map turned upside down it faces the way it swims on screen, not in the
+image, and turns when a turn mid-surfacing turns its path around, not on a
+small one; a path picked on screen comes back onto the screen once a host
+padding and turning its image as Freeboard-SK does shows it, at any rotation;
+every monster has a diving pose, which takes over while still up and never
+overlaps the surfacing pose; the 30–90 s wait; rise / swim / sink and the two ripples; random paths
+keep their length and margin and bend, also on a narrow portrait screen; px ↔ lon/lat through a request box;
+across the antimeridian (points wrapped for the server, drawn in the image,
+boxes that cross 180° overlap);
+the check zoom and clearance; the points format; the water route (404
+before the chart is finished or without source tiles, 400 for a bad zoom,
+clearance or point list and above the tile cap, all without opening the
+source tiles; a screen of six paths fits the cap); the water check on an
+all-ocean source (open inside, closed near the edge, outside and at another
+zoom) and on the real fixture (both open water and land); the manifest
+(declared hidden, density 1, no `overlays.animated`).
+
+### 12.8 The overlays' runtime, and what it costs when off
+
+The compass and the sea monster are drawn by **one** background runtime,
+`web/overlays.html` (`web/src/overlays.ts`), served at
+`/signalk-pirate-chart/overlays.html`: the manifest's one `background` entry,
+`pirate-overlays`, which both overlays name as their `runtime`. A client loads
+one hidden page (about 16 KB of script) however many of them are on. Rule:
+**a switched-off overlay costs the user next to nothing.**
+
+- **Hidden while not wanted.** Each overlay is declared `visible: false`. The
+  runtime shows it (`overlays.setVisibility`) when it becomes wanted (Pirate
+  Mode on and its setting on) and hides it when it no longer is
+  (`web/src/overlay-switch.ts`). Hidden, the host asks for no frames and the
+  overlay takes none of its active-overlay slots; a request that still
+  arrives for an overlay that is not wanted goes unanswered. After a reload
+  with the layer already shown, the host replays its request once, before
+  the overlay's code has loaded: the switch keeps the latest such request,
+  drops it when `overlay.state` says hidden or suspended, and hands it to
+  the overlay once it is wanted, so the overlay appears without waiting for
+  the view to move. Until then (loading, preparing its pictures, or
+  switched off) only the latest request is kept. Each
+  `setVisibility` is a config save on the host, so the runtime reads the
+  host's visibility at start-up (`overlays.list`), follows `overlay.state`,
+  and calls it only when that differs from what is wanted: a client that
+  loads with Pirate Mode off saves nothing. It acts only on a change of
+  wanted, so a user who hides a layer by hand while Pirate Mode is on keeps
+  it hidden until Pirate Mode is next switched or the page reloads; the
+  setting is the real off switch. If the host refuses, the next check tries
+  again.
+- **Loaded when first wanted.** An overlay's code (a separate chunk) and its
+  pictures load the first time it is wanted; one that is never switched on
+  is never downloaded.
+- **One check for both.** On `chart.visibility` / `chart.order` events and on
+  a timer: every 10 s while Pirate Mode is on, every 60 s while it is off.
+  Each check reads the host's own chart list (no request to the server), the
+  plugin's chart sets only when the host's chart ids change (the sea monster
+  reads them afresh when it plans a surfacing, §12.7), and the
+  settings, once for both overlays, only while Pirate Mode is on (if they
+  can't be read, e.g. not signed in, nothing changes). A check asked for
+  while one runs runs once more after it, so the last event of a Pirate Mode
+  tap is not missed. One subscription per event serves both overlays (the
+  host delivers an event once per subscription).
+- **While on.** A shown overlay holds a host slot for as long as it is
+  shown: each takes one of the host's four active-overlay slots, and the
+  sea monster is also the host's one animated overlay, for all of a Pirate
+  Mode session with its setting on (§12.7), not only while it surfaces.
+- **What remains.** The hidden page itself loads in every client of a host
+  that runs background iframes; the manifest cannot make that conditional.
+  With Pirate Mode off that page makes one host-local call a minute; with
+  Pirate Mode on and both overlays off, one settings read every 10 s.
+
+Tests: the manifest has one background runtime, which both overlays use, and
+both are declared hidden; with a fake host, the switch calls `setVisibility`
+only when the host's visibility differs from what is wanted (not at all on a
+load with Pirate Mode off), not again for an unchanged wanted, and again
+after a refusal.
 
 ## 13. Non-goals (v1)
 
@@ -742,6 +967,7 @@ Unit (`node --test`):
   side of each shared edge. Anti-aliasing may round a few pixels differently
   (paths are built from neighbours in a different order); the test bounds it at
   ≤ 6/255 per channel and < 1% of edge pixels.
+- Sea monster: see §12.7.
 - Provider: lists only ready chart sets; tile route 200/404; atomic re-roll.
 - Edit: growing an area fetches only the new source tiles; shrinking fetches
   nothing and prunes the cache; the seed is kept. Reopening a chart's bounds
@@ -757,7 +983,10 @@ Mode on, the rose and pirate show in the bottom-left corner; follow the boat
 underway and the rose returns to its corner after each recentre; in head-up
 it turns with the chart and the pirate stays upright; turning the setting off
 hides it within 10 s; with Pirate Mode off the overlay is hidden and the
-browser fetches neither the pictures nor the chart-set list on the timer.
+browser fetches neither the pictures nor the chart-set list on the timer. Sea monster: with Pirate
+Mode on, wait for a surfacing in north-up and in head-up on a turned
+course: the monster swims upright and stays on screen; with Pirate Mode or
+the setting off its layer is hidden and no monster picture is fetched.
 
 ## 15. Assumptions and defaults
 

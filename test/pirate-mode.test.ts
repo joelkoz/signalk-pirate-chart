@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { chartResourceName, GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind } from '../src/shared/pirate-mode'
-import { COMPASS_RUNTIME_URL, plotterManifest, WIDGET_URL } from '../src/plotterext'
+import { chartResourceName, chartSetOf, GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind } from '../src/shared/pirate-mode'
+import { OVERLAYS_RUNTIME_URL, plotterManifest, WIDGET_URL } from '../src/plotterext'
 
 const keys = { id: 'cs-keys', name: 'Florida Keys', hasChart: true }
 const bahamas = { id: 'cs-bahamas', name: 'Bahamas', hasChart: true }
@@ -46,20 +46,48 @@ test('the manifest offers one 1x1 Pirate Mode widget that needs widgets and char
   assert.deepEqual(m.widgets, [{ id: 'pirate-mode', title: 'Pirate Mode', type: 'iframe', url: WIDGET_URL, size: '1x1' }])
 })
 
+test('the sea monster is an optional animated image overlay drawn by the one background runtime', () => {
+  const m = plotterManifest('1.2.3') as { optional: string[]; background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
+  for (const cap of ['background.iframe', 'overlays.image', 'map']) assert.ok(m.optional.includes(cap), cap)
+  // Live frames are part of overlays.image; there is no animated capability.
+  assert.ok(!m.optional.includes('overlays.animated'))
+  // One runtime for both overlays: one hidden page per client.
+  assert.deepEqual(m.background, [{ id: 'pirate-overlays', title: 'Pirate overlays', type: 'iframe', url: OVERLAYS_RUNTIME_URL }])
+  const o = m.overlays.find((x) => x.id === 'sea-monster')!
+  assert.equal(o.type, 'image')
+  assert.equal(o.runtime, 'pirate-overlays')
+  assert.equal(o.band, 'aboveCharts')
+  // Hidden until Pirate Mode is on: the runtime shows it.
+  assert.equal(o.visible, false)
+  assert.ok(typeof o.preferredLiveInterval === 'number' && o.preferredLiveInterval >= 33)
+  // Painted art: a quarter of the pixels on a high-density screen.
+  assert.equal(o.preferredPixelRatio, 1)
+})
+
+test('the pirate compass is a plain (not animated) image overlay above routes, drawn by the one runtime', () => {
+  const m = plotterManifest('1.2.3') as { background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
+  const o = m.overlays.find((x) => x.id === 'pirate-compass')!
+  assert.equal(o.type, 'image')
+  assert.equal(o.runtime, 'pirate-overlays')
+  assert.equal(o.band, 'aboveResources')
+  assert.equal(o.preferredLiveInterval, undefined)
+  assert.equal(o.visible, false)
+  assert.equal(m.overlays.length, 2)
+})
+
+test('chartSetOf finds the chart set behind a host entry by id or served name', () => {
+  assert.equal(chartSetOf(layer('cs-keys', 'whatever'), sets), keys)
+  assert.equal(chartSetOf(layer('opaque', chartResourceName(bahamas)), sets), bahamas)
+  assert.equal(chartSetOf(layer('opaque', 'NOAA Miami'), sets), undefined)
+})
+
 test('the widget page is in the web app build, which the server serves at /signalk-pirate-chart/', () => {
   assert.ok(WIDGET_URL.startsWith('/signalk-pirate-chart/'))
   const root = join(__dirname, '..', '..')
-  for (const url of [WIDGET_URL, COMPASS_RUNTIME_URL]) {
+  for (const url of [WIDGET_URL, OVERLAYS_RUNTIME_URL]) {
     assert.ok(url.startsWith('/signalk-pirate-chart/'))
     assert.ok(existsSync(join(root, 'web', url.replace('/signalk-pirate-chart/', ''))), `web source page for ${url}`)
   }
-})
-
-test('the pirate compass is an optional image overlay above routes, drawn by its own background runtime', () => {
-  const m = plotterManifest('1.2.3') as { optional: string[]; background: Record<string, unknown>[]; overlays: Record<string, unknown>[] }
-  for (const cap of ['background.iframe', 'overlays.image']) assert.ok(m.optional.includes(cap), cap)
-  assert.deepEqual(m.background, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'iframe', url: COMPASS_RUNTIME_URL }])
-  assert.deepEqual(m.overlays, [{ id: 'pirate-compass', title: 'Pirate compass', type: 'image', runtime: 'pirate-compass', band: 'aboveResources', visible: false, opacity: 1 }])
 })
 
 test('only a quick, still press is a tap; a hold opens the widget dialog', () => {

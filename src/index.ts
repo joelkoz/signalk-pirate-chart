@@ -11,6 +11,7 @@ import { plotterManifest } from './plotterext'
 import { mergeSettings, servedSymbols, settingsFrom, type PluginSettings } from './shared/settings'
 import { ATTRIBUTION, type ChartSet, type CreateChartSetRequest } from './shared/types'
 import { chartSetId, Store } from './store'
+import { answerWater, WaterProbe } from './water'
 import { SETTING_IDS, settingIdOf, SYMBOLS } from './symbols/catalog'
 import { activeSymbols, findSymbol, listSymbols, scaledSvg, servedAliases, SYMBOL_ROUTE, symbolForFile, symbolGroups, symbolsDir, type SymbolSettings } from './symbols/provider'
 
@@ -32,15 +33,22 @@ module.exports = (app: ServerAPI): Plugin => {
   let store: Store | undefined
   let jobs: JobRunner | undefined
   const openCharts = new Map<string, MBTiles>()
+  const waterProbes = new Map<string, WaterProbe>()
   let settings: PluginSettings = settingsFrom({}, SYMBOL_IDS)
   /** The symbol settings Freeboard-SK is served (empty while stopped). */
   let symbols: SymbolSettings = {}
   let symbolRouteRegistered = false
   const startedAt = new Date().toISOString()
 
+  const closeProbe = (id: string): void => {
+    waterProbes.get(id)?.close()
+    waterProbes.delete(id)
+  }
+
   const closeChart = (id: string): void => {
     openCharts.get(id)?.close()
     openCharts.delete(id)
+    closeProbe(id)
   }
 
   const status = (): void => {
@@ -219,7 +227,7 @@ module.exports = (app: ServerAPI): Plugin => {
     stop: () => {
       symbols = {}
       jobs?.stop()
-      for (const id of [...openCharts.keys()]) closeChart(id)
+      for (const id of new Set([...openCharts.keys(), ...waterProbes.keys()])) closeChart(id)
       jobs = undefined
       store = undefined
     },
@@ -289,6 +297,28 @@ module.exports = (app: ServerAPI): Plugin => {
         if (!data) return void res.sendStatus(404)
         res.set({ 'Content-Type': 'image/webp', 'Cache-Control': `public, max-age=${TILE_CACHE_SECONDS}` })
         res.send(Buffer.from(data))
+      })
+
+      // Open-water checks for the sea monster overlay: which of the points
+      // (lon,lat;…) the chart shows as open sea at zoom z, with no coastline
+      // within r world px. Answered from the cached source tiles only.
+      read.get('/api/chartsets/:id/water', (req: Request, res: Response) => {
+        if (notRunning(res)) return
+        const id = String(req.params.id)
+        const cs = store!.get(id)
+        // Its source tiles may be changing (an edit); reopen once it is ready.
+        if (!cs?.hasChart || cs.state !== 'ready') closeProbe(id)
+        const answer = answerWater(cs, req.query, () => {
+          let probe = waterProbes.get(id)
+          if (!probe && cs) {
+            const file = store!.paths(id).source
+            if (!existsSync(file)) return undefined
+            probe = new WaterProbe(file, cs)
+            waterProbes.set(id, probe)
+          }
+          return probe
+        })
+        res.status(answer.status).json(answer.body)
       })
 
       router.post('/api/chartsets', (req: Request, res: Response) => {

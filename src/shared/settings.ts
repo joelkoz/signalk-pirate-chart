@@ -16,6 +16,8 @@ export interface SymbolSetting {
 export interface PluginSettings {
   /** Master switch: when false no symbol is served, whatever its own switch says. */
   useFantasySymbols: boolean
+  /** Let the sea monster overlay surface in Freeboard-SK. */
+  seaMonster: boolean
   /** Show the pirate compass rose in Freeboard-SK while Pirate Mode is on. */
   pirateCompass: boolean
   renderWorkers: number
@@ -40,6 +42,11 @@ export const RENDER_WORKERS_TEXT = {
 export const USE_FANTASY_SYMBOLS_TEXT = {
   title: 'Use Fantasy Symbols',
   description: 'Turn off to stop serving every fantasy symbol at once, keeping each symbol’s own setting for when you turn it back on.'
+} as const
+
+export const SEA_MONSTER_TEXT = {
+  title: 'Sea monster',
+  description: 'Every 30 to 90 seconds a sea serpent, a kraken, a whale or a shark surfaces in the open water of a pirate chart shown in Freeboard-SK. Takes effect without a reload.'
 } as const
 
 export const PIRATE_COMPASS_TEXT = {
@@ -101,6 +108,7 @@ export function settingsFrom(options: unknown, symbolIds: readonly string[]): Pl
     // Off unless saved on. Settings saved by 0.9.0 (symbols, but no master
     // switch) read as on, so those installs keep serving what they chose.
     useFantasySymbols: typeof o.useFantasySymbols === 'boolean' ? o.useFantasySymbols : isObject(o.symbols),
+    seaMonster: typeof o.seaMonster === 'boolean' ? o.seaMonster : true,
     pirateCompass: typeof o.pirateCompass === 'boolean' ? o.pirateCompass : true,
     renderWorkers: isWorkers(o.renderWorkers) ? o.renderWorkers : 0,
     symbols
@@ -108,7 +116,7 @@ export function settingsFrom(options: unknown, symbolIds: readonly string[]): Pl
 }
 
 /**
- * Apply a partial update from the settings API: `{useFantasySymbols?, pirateCompass?, renderWorkers?, symbols?:
+ * Apply a partial update from the settings API: `{useFantasySymbols?, seaMonster?, pirateCompass?, renderWorkers?, symbols?:
  * {<id>: {enabled?, scale?, aliases?}}}`. `aliases` replaces the whole list; an alias may
  * belong to one symbol only. Unknown top-level keys are ignored; an unknown
  * symbol id, a wrong type or an out-of-range value is an error (returned as a string).
@@ -119,6 +127,10 @@ export function mergeSettings(current: PluginSettings, body: unknown): PluginSet
   if ('useFantasySymbols' in body) {
     if (typeof body.useFantasySymbols !== 'boolean') return 'useFantasySymbols must be true or false'
     next.useFantasySymbols = body.useFantasySymbols
+  }
+  if ('seaMonster' in body) {
+    if (typeof body.seaMonster !== 'boolean') return 'seaMonster must be true or false'
+    next.seaMonster = body.seaMonster
   }
   if ('pirateCompass' in body) {
     if (typeof body.pirateCompass !== 'boolean') return 'pirateCompass must be true or false'
