@@ -7,9 +7,11 @@
 // The pirate above it is drawn turned back by the map's rotation, so it stays
 // upright on screen.
 //
-// A pan inside the host's margin (the map following the vessel) gets no new
-// request: the host moves the last image with the chart. The `map.view` event
-// says where the view settled, so a live frame puts the rose back in its corner.
+// A pan inside the host's margin (the map following the vessel), or a head-up
+// turn under the host's 5° threshold, gets no new request: the host moves and
+// turns the last image with the chart. The `map.view` event says where the
+// view settled and, on a host that reports it, how far the map has turned, so
+// a live frame puts the rose back in its corner and the pirate upright.
 import type { ExtensionClient, MapViewEvent, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
 import { clearAspect, COMPASS, mercator, piratePosition, ROSE_ART, rosePosition, screenSize } from '../../src/shared/compass'
 import { drawPirate, drawRose, loadCompassArt, type CompassArt } from './compass-art'
@@ -23,14 +25,18 @@ let art: CompassArt | undefined
 let request: OverlayRequestEvent | undefined
 /** The view's centre now (EPSG:3857), when it moved since `request`. */
 let center: [number, number] | undefined
+/** The map's rotation now, when the host reported it since `request`. */
+let rotation: number | undefined
+/** The host reports the map's rotation in `map.view`: each settled turn is followed. */
+let followsTurn = false
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
 /** Whether the rose is wanted, and whether the host reports where the view settles (without it the rose sits in by the pan margin). */
 let context: Pick<RuntimeContext, 'wanted' | 'followsView'> = { wanted: () => false, followsView: false }
 /** Screen width / height, from the last request that showed it clearly. */
 let aspect = 16 / 10
-/** Where the rose was last drawn, in image CSS px, and for which request. */
-let drawn: { req: OverlayRequestEvent; at: [number, number] } | undefined
+/** Where the rose was last drawn, in image CSS px, at which map rotation, and for which request. */
+let drawn: { req: OverlayRequestEvent; at: [number, number]; rotation: number } | undefined
 let canvas: OffscreenCanvas | undefined
 /** The rose, drawn once per pixel ratio. */
 let sprite: { ratio: number; image: OffscreenCanvas } | undefined
@@ -51,11 +57,15 @@ function rose(art: CompassArt, ratio: number): OffscreenCanvas {
   return image
 }
 
+/** The request, turned to the map's rotation now: its image, the screen as it is. */
+const turned = (req: OverlayRequestEvent): OverlayRequestEvent => (rotation === undefined ? req : { ...req, rotation })
+
 /** Where the rose goes in `req`'s image, for the view as it is now. */
 function place(req: OverlayRequestEvent): [number, number] {
+  // The screen's size from the box the host asked at; its corner at the rotation now.
   const screen = screenSize(req, aspect)
   if (clearAspect(req.rotation)) aspect = screen.w / screen.h
-  return rosePosition(req, screen, COMPASS.radius, { center, panMargin: !context.followsView })
+  return rosePosition(turned(req), screen, COMPASS.radius, { center, panMargin: !context.followsView, followsTurn })
 }
 
 /** The frame for `req`: the rose and pirate while wanted, otherwise empty. */
@@ -73,11 +83,11 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
     const [x, y] = place(req)
     const r = req.pixelRatio
     ctx.drawImage(rose(art, r), Math.round((x - HALF) * r), Math.round((y - HALF) * r))
-    const p = piratePosition(req, [x, y])
+    const p = piratePosition(turned(req), [x, y])
     ctx.setTransform(r, 0, 0, r, p.x * r, p.y * r)
     ctx.rotate(p.angle)
     drawPirate(ctx, art, COMPASS.radius)
-    drawn = { req, at: [x, y] }
+    drawn = { req, at: [x, y], rotation: turned(req).rotation }
   }
   return canvas.transferToImageBitmap()
 }
@@ -133,13 +143,18 @@ async function haveArt(): Promise<boolean> {
   }
 }
 
-/** The view settled somewhere else: put the rose back in its corner of the last image. */
+/** The view settled somewhere else: put the rose back in its corner of the last image, and the pirate upright. */
 function follow(client: ExtensionClient, view: MapViewEvent): void {
   center = mercator(view.center)
+  if (view.rotation !== undefined) {
+    rotation = view.rotation
+    followsTurn = true
+  }
   if (!request || !context.wanted() || !shown) return
   if (drawn?.req === request) {
     const [x, y] = place(request)
-    if (Math.hypot(x - drawn.at[0], y - drawn.at[1]) < COMPASS.followPx) return
+    const turn = Math.abs(Math.atan2(Math.sin(turned(request).rotation - drawn.rotation), Math.cos(turned(request).rotation - drawn.rotation)))
+    if (Math.hypot(x - drawn.at[0], y - drawn.at[1]) < COMPASS.followPx && turn < COMPASS.followRad) return
   }
   send(client)
 }
@@ -157,6 +172,7 @@ export function createCompass(client: ExtensionClient, rt: RuntimeContext): Over
     onRequest: (req) => {
       request = req
       center = undefined
+      rotation = undefined
       // The host asks only while it shows the overlay.
       shown = true
       send(client, req)
