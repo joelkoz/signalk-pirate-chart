@@ -314,13 +314,19 @@ at a time; others queue.
     "description": "Decorative pirate-style chart. NOT FOR NAVIGATION.",
     "type": "tilelayer", "format": "webp", "tileSize": 256, "scale": 250000,
     "bounds": [w, s, e, n], "minzoom": 9, "maxzoom": 13,
-    "url": "/plugins/signalk-pirate-chart/charts/pirate-florida-keys/{z}/{x}/{y}",
+    "url": "/plugins/signalk-pirate-chart/charts/pirate-florida-keys/{z}/{x}/{y}?v=miyhq0a8",
     "attribution": "© OpenMapTiles © OpenStreetMap contributors · OpenFreeMap · Not for navigation"
   }
   ```
 - `setResource` / `deleteResource` reject: chart sets are managed in the web app.
 - Tile route: reads from `chart.mbtiles`, `Content-Type: image/webp`,
   `Cache-Control: public, max-age=86400`; 404 outside the range.
+- The `?v=` in the tile `url` is a tag for the chart now served
+  (`Store.chartVersion`, from the time of its `chart.mbtiles`), so a re-rolled
+  or edited chart isn't hidden by the tiles a browser has cached. It changes
+  when the new chart is swapped in, not before, and the tile route ignores it.
+  A plotter already open shows the new chart once it reads the chart list
+  again (in Freeboard-SK, on a reload).
 - **Access.** The server makes every `/plugins/*` route admin-only unless the
   plugin declares otherwise. The read routes (tiles, list, one chart set) are
   registered through `router.access('readonly')` (server 2.38+), so plotters
