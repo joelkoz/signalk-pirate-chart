@@ -180,12 +180,32 @@ async function haveLook(look: MonsterLook): Promise<boolean> {
   }
 }
 
+/** Counts each change of the view (`map.view`, a new request): a plan made for an older view is not used. */
+let viewRev = 0
+
+/**
+ * Plan a surfacing for the view as it is now. Planning waits on the server
+ * (the chart sets, the water check) and on pictures; if the view changes
+ * meanwhile, the paths were picked for a screen that is no longer there, so
+ * it plans once more for the new view, and otherwise skips this turn.
+ */
+async function plan(): Promise<Surfacing | undefined> {
+  for (let tries = 0; tries < 2; tries++) {
+    const req = request
+    const rev = viewRev
+    if (!req) return undefined
+    const planned = await planFor(req)
+    if (rev === viewRev) return planned
+  }
+  return undefined
+}
+
 /**
  * Plan a surfacing: a few random paths on screen, one water check for all
  * their points, and the first path that is open sea all along. Undefined
  * when there is nowhere to surface.
  */
-async function plan(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
+async function planFor(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
   const cs = await shownChart(req)
   if (!cs) return undefined
   const q = waterQuery(req.zoom, cs.minzoom, cs.maxzoom)
@@ -312,7 +332,7 @@ function schedule(client: ExtensionClient): void {
       const gen = generation
       if (req && active() && !surfacing) {
         try {
-          const planned = await plan(req)
+          const planned = await plan()
           // Switched off (and maybe on again) while planning: that switch owns the monster now.
           if (gen !== generation) return
           surfacing = planned
@@ -349,6 +369,7 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       request = req
       center = undefined
       rotation = undefined
+      viewRev++
       // The host asks only while it shows the overlay.
       shown = true
       wake()
@@ -372,6 +393,7 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
     onView: (view: MapViewEvent) => {
       center = lonLatToMerc(view.center)
       rotation = view.rotation
+      viewRev++
       wake()
       if (needsClear && active()) void clear(client)
     }
