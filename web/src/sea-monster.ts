@@ -199,10 +199,12 @@ const viewOf = (req: OverlayRequestEvent): ViewAt => ({
  */
 async function plan(): Promise<Surfacing | undefined> {
   for (let tries = 0; tries < 2; tries++) {
-    if (!request) return undefined
-    const cs = await shownChart(request)
+    const req = request
+    if (!req) return undefined
+    const cs = await shownChart(req)
+    // The chart was picked for the old view.
+    if (request !== req) continue
     // As it is after that wait: the paths are picked from here on.
-    const req: OverlayRequestEvent = request
     const view = viewOf(req)
     const screen = screenSize(req, aspect)
     const planned = await planFor(req, view, cs)
