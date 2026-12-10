@@ -8,7 +8,7 @@ guests can follow where you are and where you're going.
 
 **Decorative only. Not for navigation.**
 
-![A pirate chart of Tavernier in Freeboard-SK, with pirate ships for AIS targets and a route ending at an X](docs/screenshots/1_chart.jpg)
+![A pirate chart of Tavernier in Freeboard-SK, with a pirate ship following a route to an X, a kraken, and the pirate compass](docs/screenshots/1_chart.jpg)
 
 ## Using it
 
