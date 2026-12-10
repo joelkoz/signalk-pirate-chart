@@ -242,6 +242,42 @@ export function inOcean(rings: Ring[], x: number, y: number): boolean {
   return inside
 }
 
+/**
+ * True when any real coastline edge touches the box, between its vertices
+ * too: for a box smaller than the 5 px between vertices (the water check
+ * at a view zoomed in past the chart). Not used by the renderer, whose
+ * placements `coastInBox` fixes.
+ */
+export function coastCrossesBox(rings: Ring[], x0: number, y0: number, x1: number, y1: number): boolean {
+  for (const r of rings) {
+    if (r.maxX < x0 || r.minX > x1 || r.maxY < y0 || r.minY > y1) continue
+    const n = r.x.length
+    for (let i = 0; i < n; i++) {
+      if (!r.coast[i]) continue
+      const j = (i + 1) % n
+      if (segmentInBox(r.x[i], r.y[i], r.x[j], r.y[j], x0, y0, x1, y1)) return true
+    }
+  }
+  return false
+}
+
+/** Whether the segment (ax, ay)–(bx, by) touches the box (Liang–Barsky clipping). */
+function segmentInBox(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  const dx = bx - ax, dy = by - ay
+  let t0 = 0, t1 = 1
+  for (const [p, q] of [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]]) {
+    if (p === 0) {
+      if (q < 0) return false
+    } else {
+      const t = q / p
+      if (p < 0) t0 = Math.max(t0, t)
+      else t1 = Math.min(t1, t)
+      if (t0 > t1) return false
+    }
+  }
+  return true
+}
+
 /** True when any real coastline vertex lies inside the box. Edges are ≤ 5 px after densifying. */
 export function coastInBox(rings: Ring[], x0: number, y0: number, x1: number, y1: number): boolean {
   for (const r of rings) {

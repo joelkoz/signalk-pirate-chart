@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { decodeTile, type MvtLayer } from '../src/mvt'
 import { MBTiles } from '../src/mbtiles'
 import { planFromBlocks, planFromTiles, type Block, type ChartPlan } from '../src/shared/grid'
-import { oceanRings, inOcean } from '../src/render/geometry'
+import { coastCrossesBox, coastInBox, oceanRings, inOcean, type Ring } from '../src/render/geometry'
 import { TileRenderer } from '../src/render/renderer'
 import { PAD_PX, TILE_PX } from '../src/render/constants'
 
@@ -163,4 +163,27 @@ test('compass roses are placed at detail zooms, wholly inside the rendered tiles
     r.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('the water check sees a coastline between its vertices, and not an artificial edge', () => {
+  // A square: its left edge (0,0)→(0,10) is coastline, the rest artificial (a tile edge).
+  const ring = (coast: number[]): Ring => ({
+    x: Float64Array.from([0, 0, 10, 10]),
+    y: Float64Array.from([0, 10, 10, 0]),
+    coast: Uint8Array.from(coast),
+    tier: 2,
+    minX: 0,
+    minY: 0,
+    maxX: 10,
+    maxY: 10
+  })
+  const rings = [ring([1, 0, 0, 0])]
+  // A 2 px box over the middle of the coast edge: no vertex inside it.
+  assert.equal(coastInBox(rings, -1, 4, 1, 6), false)
+  assert.equal(coastCrossesBox(rings, -1, 4, 1, 6), true)
+  // Clear of it, and over the artificial edge (0,10)→(10,10) only.
+  assert.equal(coastCrossesBox(rings, 2, 4, 4, 6), false)
+  assert.equal(coastCrossesBox(rings, 4, 9, 6, 11), false)
+  // A box the edge only touches counts.
+  assert.equal(coastCrossesBox(rings, 0, 4, 2, 6), true)
 })

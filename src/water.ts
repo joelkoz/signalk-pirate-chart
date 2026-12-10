@@ -6,7 +6,7 @@
 // done here.
 import { MBTiles } from './mbtiles'
 import { decodeTile } from './mvt'
-import { coastInBox, fullOceanRing, inOcean, oceanRings, type Ring } from './render/geometry'
+import { coastCrossesBox, fullOceanRing, inOcean, oceanRings, type Ring } from './render/geometry'
 import { TILE_PX } from './render/constants'
 import { latToTileY, lonToTileX, planFromBlocks, tilesAt, type ChartPlan, type TileSet } from './shared/grid'
 import { parsePoints, WATER_MAX_RADIUS, WATER_MAX_TILES, waterTiles, type Pt } from './shared/sea-monster'
@@ -42,7 +42,7 @@ export class WaterProbe {
     const near: Ring[] = []
     for (let ty = Math.floor(y0 / TILE_PX); ty <= Math.floor(y1 / TILE_PX); ty++)
       for (let tx = Math.floor(x0 / TILE_PX); tx <= Math.floor(x1 / TILE_PX); tx++) near.push(...this.ringsOf(z, tx, ty))
-    return !coastInBox(near, x0, y0, x1, y1) && inOcean(this.ringsOf(z, Math.floor(wx / TILE_PX), Math.floor(wy / TILE_PX)), wx, wy)
+    return !coastCrossesBox(near, x0, y0, x1, y1) && inOcean(this.ringsOf(z, Math.floor(wx / TILE_PX), Math.floor(wy / TILE_PX)), wx, wy)
   }
 
   private ringsOf(z: number, tx: number, ty: number): Ring[] {
