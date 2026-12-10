@@ -3,6 +3,12 @@
 Release notes for each version are on the
 [GitHub Releases page](https://github.com/joelkoz/signalk-pirate-chart/releases).
 
+## 0.14.1
+
+- **Re-rolled and edited charts show up after a reload.** Browsers could keep
+  showing a chart's old tiles for up to a day after it was redrawn. If a chart
+  you already re-rolled still looks old, reload Freeboard-SK after this update.
+
 ## 0.14.0
 
 Thanks to [marcelrv](https://github.com/marcelrv) and

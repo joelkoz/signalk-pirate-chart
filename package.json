@@ -1,6 +1,6 @@
 {
   "name": "signalk-pirate-chart",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Generate a decorative pirate-style chart of any area, from real coastlines, and serve it to your chartplotter. Not for navigation.",
   "main": "plugin/index.js",
   "scripts": {
