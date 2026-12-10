@@ -174,7 +174,7 @@ test('an early request waits while the overlay is not wanted', async () => {
   assert.deepEqual(r.frames, ['r1'])
 })
 
-test('once loaded, requests and states go straight to the runtime', async () => {
+test('once wanted, requests and states go straight to the runtime', async () => {
   const { client } = fakeHost()
   const r = loggingRuntime()
   const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
@@ -184,4 +184,41 @@ test('once loaded, requests and states go straight to the runtime', async () => 
   sw.state(state(false))
   assert.deepEqual(r.log, ['changed:true', 'request:r1', 'state:false'])
   assert.deepEqual(r.frames, ['r1'])
+})
+
+test('a request during preparation replaces the one from before it, and only the latest is handed over', async () => {
+  const { client } = fakeHost()
+  const log: string[] = []
+  let finish!: (ok: boolean) => void
+  const load = async (): Promise<RuntimeFactory> => () => ({
+    // The pictures take a while: a request comes in meanwhile.
+    prepare: () => new Promise<boolean>((resolve) => (finish = resolve)),
+    changed: async (w) => void log.push(`changed:${w}`),
+    onRequest: (q) => void log.push(`request:${q.requestId}`),
+    onState: () => {}
+  })
+  const sw = overlaySwitch(client, 'x', 'x', load, shared)
+  sw.hostVisible(true)
+  sw.request(req('r1'))
+  const setting = sw.set(true)
+  // Let the code load and preparation start.
+  while (!finish) await new Promise((res) => setImmediate(res))
+  sw.request(req('r2'))
+  finish(true)
+  await setting
+  assert.deepEqual(log, ['request:r2', 'changed:true'])
+})
+
+test('while switched off, the latest request is kept for the next switch on', async () => {
+  const { client } = fakeHost()
+  const r = loggingRuntime()
+  const sw = overlaySwitch(client, 'x', 'x', r.load, shared)
+  sw.hostVisible(true)
+  await sw.set(true)
+  await sw.set(false)
+  sw.request(req('r1'))
+  sw.request(req('r2'))
+  assert.deepEqual(r.frames, [])
+  await sw.set(true)
+  assert.deepEqual(r.frames, ['r2'])
 })

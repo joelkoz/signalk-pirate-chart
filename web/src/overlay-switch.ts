@@ -99,10 +99,12 @@ export function overlaySwitch(
   /** The overlay's visibility as the host has it; undefined while unknown. */
   let shownByHost: boolean | undefined
   /**
-   * The host's latest request, while the runtime is not loaded yet. After a
-   * reload with the layer already shown, the host replays its request once,
-   * before the code is loaded; without it the overlay would stay empty until
-   * the view next moves far enough for a new one.
+   * The host's latest request, while the overlay is not wanted yet (its code
+   * loading, its pictures being prepared, or switched off). After a reload
+   * with the layer already shown, the host replays its request once, before
+   * the code is loaded; without it the overlay would stay empty until the
+   * view next moves far enough for a new one. Only the latest is kept, so one
+   * that came during preparation is not overtaken by an older one.
    */
   let pending: OverlayRequestEvent | undefined
 
@@ -127,7 +129,7 @@ export function overlaySwitch(
       shownByHost = visible
     },
     request(req) {
-      if (runtime) runtime.onRequest(req)
+      if (runtime && wanted === true) runtime.onRequest(req)
       else pending = req
     },
     state(st) {
