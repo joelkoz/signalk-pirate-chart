@@ -793,7 +793,9 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   about the view's centre and at the map's rotation as the last `map.view`
   reported them: a pan inside the host's margin or a turn under its
   threshold brings no new request, and a path placed for the old view could
-  start off screen. The chart sets are read afresh for each plan, so a chart
+  start off screen. If the view changes while a plan waits on the server or
+  the pictures, it is made once more for the new view, and otherwise the
+  turn is skipped. The chart sets are read afresh for each plan, so a chart
   that finished re-rendering, or was edited to new bounds, counts at once.
   Across the antimeridian the host's padded image runs past ±180°: the path
   keeps its longitudes continuous (so it is sampled the short way), the
@@ -840,7 +842,7 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   the same way and tried up to 10 times, waiting out a glide, so the last
   frame does not stay up. If none is taken (the map held or dragged for
   longer), it stays owed: the next settled `map.view` sends it again, and
-  the answer to any request, empty between surfacings, settles it. The path is kept in
+  the answer to any request settles it, if it was drawn empty. The path is kept in
   lon/lat, so the monster stays put on the map while the view moves. Hidden
   or suspended, it stops at once and drops its canvas.
 - **Not navigation data.** It is decoration in the overlay band above the
@@ -896,7 +898,8 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
   the overlay's code has loaded: the switch keeps the latest such request,
   drops it when `overlay.state` says hidden or suspended, and hands it to
   the overlay once it is wanted, so the overlay appears without waiting for
-  the view to move. Each
+  the view to move. Until then (loading, preparing its pictures, or
+  switched off) only the latest request is kept. Each
   `setVisibility` is a config save on the host, so the runtime reads the
   host's visibility at start-up (`overlays.list`), follows `overlay.state`,
   and calls it only when that differs from what is wanted: a client that
