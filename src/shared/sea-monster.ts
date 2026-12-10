@@ -387,15 +387,25 @@ export function boundsOverlap(a: [number, number, number, number], b: [number, n
 /**
  * A point on screen (CSS px from the top-left of a screen `w` × `h`) → CSS px
  * of the north-up overlay image. The host turns the image clockwise by the
- * map's `rotation` around the view's centre, which is the image's centre.
+ * map's `rotation` around the view's centre: the image's centre, or `center`
+ * (EPSG:3857 metres, from `map.view`) once the view has moved inside the
+ * host's margin without a new request.
  */
-export function screenToImage(v: ImageBox & { rotation: number }, screen: { w: number; h: number }, [x, y]: Pt): Pt {
+export function screenToImage(v: ImageBox & { rotation: number }, screen: { w: number; h: number }, [x, y]: Pt, center?: Pt): Pt {
   const css = v.resolution * v.pixelRatio
   const dx = x - screen.w / 2
   const dy = y - screen.h / 2
   const c = Math.cos(v.rotation)
   const s = Math.sin(v.rotation)
-  return [(v.extent[2] - v.extent[0]) / css / 2 + c * dx + s * dy, (v.extent[3] - v.extent[1]) / css / 2 - s * dx + c * dy]
+  // The view's centre from the image's centre, in image px (y down); x taken the short way round the world.
+  let ox = 0
+  let oy = 0
+  if (center) {
+    const mx = center[0] - (v.extent[0] + v.extent[2]) / 2
+    ox = (mx - WORLD_M * Math.round(mx / WORLD_M)) / css
+    oy = -(center[1] - (v.extent[1] + v.extent[3]) / 2) / css
+  }
+  return [(v.extent[2] - v.extent[0]) / css / 2 + ox + c * dx + s * dy, (v.extent[3] - v.extent[1]) / css / 2 + oy - s * dx + c * dy]
 }
 
 /**

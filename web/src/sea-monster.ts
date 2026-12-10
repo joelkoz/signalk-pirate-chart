@@ -13,8 +13,11 @@
 //
 // The image is north-up and the host turns it with the map. The path is picked
 // on screen, so it stays on screen at any rotation, and the monster is drawn
-// turned back by the rotation, so it swims upright.
-import type { ExtensionClient, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
+// turned back by the rotation, so it swims upright. Where the view settles
+// (`map.view`) says where the screen is now and, on a host that reports it,
+// how far the map has turned since the request: a pan inside the host's margin
+// or a head-up turn under its threshold brings no new request.
+import type { ExtensionClient, MapViewEvent, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
 import { clearAspect, screenSize } from '../../src/shared/compass'
 import { chartSetOf } from '../../src/shared/pirate-mode'
 import {
@@ -26,6 +29,7 @@ import {
   facingNow,
   formatPoints,
   lonLatToCss,
+  lonLatToMerc,
   lookPoses,
   nextDelayMs,
   phaseAt,
@@ -40,6 +44,7 @@ import {
   type MonsterKind,
   type MonsterLook,
   type Path,
+  type Pt,
   type Sent,
   type Wait
 } from '../../src/shared/sea-monster'
@@ -63,6 +68,10 @@ interface Surfacing {
 /** The pictures loaded so far, by file name. */
 const images = new Map<string, ImageBitmap>()
 let request: OverlayRequestEvent | undefined
+/** The view's centre now (EPSG:3857), when it moved since `request`. */
+let center: Pt | undefined
+/** The map's rotation now, when the host reported it since `request`. */
+let rotation: number | undefined
 /** The host shows the overlay (visible and not suspended). */
 let shown = false
 /** Whether the monster is wanted, and the page's pirate-chart reader. */
@@ -75,6 +84,9 @@ let canvas: OffscreenCanvas | undefined
 let sending: Promise<void> = Promise.resolve()
 
 const active = (): boolean => shown && context?.wanted() === true
+
+/** The map's rotation now: as `map.view` last reported it, else as the request had it. */
+const turnedBy = (req: OverlayRequestEvent): number => rotation ?? req.rotation
 
 /** The current frame: the surfacing at this moment, or nothing. */
 function frame(req: OverlayRequestEvent): ImageBitmap {
@@ -91,11 +103,12 @@ function frame(req: OverlayRequestEvent): ImageBitmap {
     const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
     const css = surfacing.path.map((p) => lonLatToCss(box, p)) as Path
     // A head-up turn mid-surfacing can turn the path around on screen.
-    surfacing.facing = facingNow(surfacing.facing, css, req.rotation)
+    const turned = turnedBy(req)
+    surfacing.facing = facingNow(surfacing.facing, css, turned)
     ctx.setTransform(req.pixelRatio, 0, 0, req.pixelRatio, 0, 0)
     drawMonster(ctx, images, surfacing.kind, surfacing.look, css, phaseAt((now - surfacing.start) / MONSTER.durationMs), now, {
       facing: surfacing.facing,
-      rotation: req.rotation
+      rotation: turned
     })
   }
   return canvas.transferToImageBitmap()
@@ -175,13 +188,16 @@ async function plan(req: OverlayRequestEvent): Promise<Surfacing | undefined> {
   const screen = screenSize(req, aspect)
   if (clearAspect(req.rotation)) aspect = screen.w / screen.h
   const box = { extent: req.extent, resolution: req.resolution, pixelRatio: req.pixelRatio }
+  // The screen as it is now: moved and turned since the request, maybe.
+  const view = { ...box, rotation: turnedBy(req) }
+  const at = center
   const onScreen: Path[] = []
   const paths: Path[] = []
   for (let i = 0; i < MONSTER.candidates; i++) {
     const p = randomPath(Math.random, screen.w, screen.h)
     if (!p) continue
     onScreen.push(p)
-    paths.push(p.map((pt) => cssToLonLat(box, screenToImage(req, screen, pt))) as Path)
+    paths.push(p.map((pt) => cssToLonLat(box, screenToImage(view, screen, pt, at))) as Path)
   }
   // Sample in lon/lat: near enough at these distances. The server reads at
   // most WATER_MAX_TILES tiles per check: drop candidates until it fits.
@@ -313,6 +329,8 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
     },
     onRequest: (req) => {
       request = req
+      center = undefined
+      rotation = undefined
       // The host asks only while it shows the overlay.
       shown = true
       wake()
@@ -330,6 +348,10 @@ export function createMonster(client: ExtensionClient, rt: RuntimeContext): Over
       }
     },
     // The view settled: live frames are taken again.
-    onView: () => wake()
+    onView: (view: MapViewEvent) => {
+      center = lonLatToMerc(view.center)
+      rotation = view.rotation
+      wake()
+    }
   }
 }

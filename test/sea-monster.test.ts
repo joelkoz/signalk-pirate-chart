@@ -439,3 +439,20 @@ test('a head-up turn that turns the path around on screen turns the monster, a s
   assert.equal(facingNow(1, north, 0.2), 1)
   assert.equal(facingNow(-1, north, -0.2), -1)
 })
+
+test('after a pan inside the margin, a screen point lands where the view is now, not where it was', () => {
+  // A 1000 x 500 CSS px image at pixel ratio 2, north up.
+  const req = { extent: [-9_000_000, 2_800_000, -8_980_000, 2_810_000] as [number, number, number, number], resolution: 10, pixelRatio: 2, rotation: 0 }
+  const screen = { w: 800, h: 400 }
+  const mid: Pt = [(req.extent[0] + req.extent[2]) / 2, (req.extent[1] + req.extent[3]) / 2]
+  // The view moved 1800 m east and 600 m north: 90 and 30 CSS px.
+  const moved: Pt = [mid[0] + 1800, mid[1] + 600]
+  const [x0, y0] = screenToImage(req, screen, [100, 100])
+  const [x1, y1] = screenToImage(req, screen, [100, 100], moved)
+  assert.ok(Math.abs(x1 - x0 - 90) < 1e-9 && Math.abs(y1 - y0 + 30) < 1e-9, `${[x1 - x0, y1 - y0]}`)
+  // Without a move, the same as no centre; across the antimeridian, the short way round.
+  assert.deepEqual(screenToImage(req, screen, [100, 100], mid), [x0, y0])
+  const world = 2 * Math.PI * 6378137
+  const [xw] = screenToImage(req, screen, [100, 100], [moved[0] + world, moved[1]])
+  assert.ok(Math.abs(xw - x1) < 1e-6)
+})
