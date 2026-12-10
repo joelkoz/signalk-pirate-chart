@@ -657,12 +657,18 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   image overlays (3.4+) emits `map.view` (3.1+), so `map` is taken to mean
   the event comes.
 - **Turning.** On a rotated map (head-up) the host asks for a new image only
-  once the rotation has moved more than 5°, and `map.view` carries no
-  rotation; until then the rose swings about the screen's centre by its
-  distance from the centre × sin 5°. On a rotated map the rose sits further
-  in by whatever of that swing its inset does not already cover
-  (`turnInset`), so it stays whole on screen. North-up it sits exactly on its
-  corner. (The pan-margin fallback already covers the swing.)
+  once the rotation has moved more than 5°; until then it turns the last
+  image with the map. A host that reports the map's `rotation` in `map.view`
+  (signalk-plotterext-bus 0.31+) says how far it has turned once the view
+  settles: the runtime then sends a live frame with the rose drawn on its
+  corner at that rotation and the pirate upright (`rosePosition`'s
+  `followsTurn`, from the first `map.view` that carries a rotation), when
+  the rose moved 2 px or more or the map turned 0.5° or more since the last
+  frame (`COMPASS.followRad`). On a host without it the rose swings about the
+  screen's centre by its distance from the centre × sin 5°, so on a rotated
+  map it sits further in by whatever of that swing its inset does not
+  already cover (`turnInset`), and stays whole on screen. North-up it sits
+  exactly on its corner. (The pan-margin fallback already covers the swing.)
 - **When, and what it costs.** Only while Pirate Mode is on (the topmost
   pirate chart shown) and the **Pirate compass** setting (`pirateCompass`,
   default on, Configuration page) is on; otherwise its layer is hidden and
@@ -670,10 +676,12 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   pictures and the compass's code load the first time it is wanted.
 - **The pirate.** Above the rose, a pirate (a skull with an eye patch in a
   tricorn, over a cutlass) stays upright on screen whatever the map's
-  rotation: it is drawn turned back by the request's rotation, centred above
-  the rose with its cutlass just over the rope, 1.6 × the rose's radius wide
-  (`piratePosition`, `pirateSize`). Between new images (turns under the
-  host's 5° threshold) it can lean by up to that much.
+  rotation: it is drawn turned back by the map's rotation (the one `map.view`
+  last reported, else the request's), centred above the rose with its
+  cutlass just over the rope, 1.6 × the rose's radius wide
+  (`piratePosition`, `pirateSize`). On a host that does not report the
+  rotation, it can lean between new images (turns under the host's 5°
+  threshold) by up to that much.
 - **Look.** Two painted pictures: `assets/compass-rose.webp` (384 px square,
   north up, centred on the dial; `ROSE_ART` gives the rope ring's radius), a
   watercolour 16-point rose in a knotted rope ring with the skull and
@@ -681,11 +689,14 @@ arrow stays as it is; the Plotter Extensions API cannot replace it.
   Both are drawn with a soft shadow; the rose once per pixel ratio, then
   copied into each frame. Without the pictures the frames stay empty.
 - **Known limits.** During a pan, zoom or turn the host moves the last image
-  with the map, so the rose slides and snaps back once the view settles. In
-  head-up, a turn under the host's 5° threshold earns no new request and
-  `map.view` carries no rotation, so until the next request the rose can sit
-  a little along an arc from its corner and lean by up to that much;
-  `turnInset` keeps it whole on screen. Vessels and AIS targets are drawn
+  with the map, so the rose slides and snaps back once the view settles; in
+  head-up it can swing a little toward the screen's edge until then. The
+  host reports a settled view only when the rendered bounds change, so a turn
+  that leaves them as they were (from +θ to −θ about an unmoved centre) is
+  not followed until the next change. On a host whose `map.view` carries no
+  rotation, a turn under the host's 5° threshold earns no new request, so
+  until the next one the rose can sit a little along an arc from its corner
+  and lean by up to that much; `turnInset` keeps it whole on screen. Vessels and AIS targets are drawn
   above overlays and can cover it.
 
 Tests: the screen size read back from a request built as Freeboard-SK builds
@@ -693,7 +704,9 @@ it, at any clear angle and (with the aspect) near 45°; the rose on its screen
 corner at any rotation; on the corner of a view that moved inside the
 host's margin, at any rotation and across the antimeridian; with the pan
 margin, still on screen after a margin-sized pan; on a rotated map, still
-whole on screen after a 5° turn either way, at common screen sizes; north-up
+whole on screen after a 5° turn either way, at common screen sizes; when the
+host reports the turn, exactly on its corner at the rotation now, with the
+pirate upright and straight above it; north-up
 exactly on its corner; never off the image; the
 pirate straight above it and upright at any rotation; `mercator`; the
 pictures' sizes; the setting; the manifest. The test's fake host hard-codes
@@ -744,9 +757,11 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   width on screen (130–150 CSS px), whatever the zoom.
 - **Upright at any rotation.** The host turns the north-up image with the
   map, so the monster (and its ripple rings) is drawn turned back by the
-  request's rotation, like the compass's pirate (§12.6): in head-up it swims
-  upright with its water line level. Between new images (turns under the
-  host's 5° threshold) it can lean by up to that much.
+  map's rotation, like the compass's pirate (§12.6): the one `map.view` last
+  reported, else the request's. In head-up it swims upright with its water
+  line level. On a host that does not report the rotation, it can lean
+  between new images (turns under the host's 5° threshold) by up to that
+  much.
 
 - **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
   on and the `seaMonster` setting (§10, a switch on the Configuration page)
@@ -774,7 +789,12 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   its ends kept 70 px inside the **screen**. The host's image is padded
   beyond the screen and, on a rotated map, is the north-up box around it, so
   the path is picked on the screen (its size read back from the request with
-  the compass's `screenSize`) and turned into the image (`screenToImage`).
+  the compass's `screenSize`) and turned into the image (`screenToImage`),
+  about the view's centre and at the map's rotation as the last `map.view`
+  reported them: a pan inside the host's margin or a turn under its
+  threshold brings no new request, and a path placed for the old view could
+  start off screen. The chart sets are read afresh for each plan, so a chart
+  that finished re-rendering, or was edited to new bounds, counts at once.
   Across the antimeridian the host's padded image runs past ±180°: the path
   keeps its longitudes continuous (so it is sampled the short way), the
   water check is sent them wrapped into -180..180, the monster is drawn in
@@ -816,9 +836,11 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   interval, and after 3 refusals in a row waits until the view settles
   (`map.view`, a new request, or at most 1 s) instead of drawing frames only
   to have them thrown away. It logs the frame rate it got after each
-  surfacing. The empty frame that ends a surfacing is paced the same way
-  and tried up to 10 times, waiting out a glide, so the last frame does not
-  stay up; the next request is answered empty anyway. The path is kept in
+  surfacing (at debug level). The empty frame that ends a surfacing is paced
+  the same way and tried up to 10 times, waiting out a glide, so the last
+  frame does not stay up. If none is taken (the map held or dragged for
+  longer), it stays owed: the next settled `map.view` sends it again, and
+  the answer to any request, empty between surfacings, settles it. The path is kept in
   lon/lat, so the monster stays put on the map while the view moves. Hidden
   or suspended, it stops at once and drops its canvas.
 - **Not navigation data.** It is decoration in the overlay band above the
@@ -869,7 +891,12 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
   Mode on and its setting on) and hides it when it no longer is
   (`web/src/overlay-switch.ts`). Hidden, the host asks for no frames and the
   overlay takes none of its active-overlay slots; a request that still
-  arrives for an overlay that is not wanted goes unanswered. Each
+  arrives for an overlay that is not wanted goes unanswered. After a reload
+  with the layer already shown, the host replays its request once, before
+  the overlay's code has loaded: the switch keeps the latest such request,
+  drops it when `overlay.state` says hidden or suspended, and hands it to
+  the overlay once it is wanted, so the overlay appears without waiting for
+  the view to move. Each
   `setVisibility` is a config save on the host, so the runtime reads the
   host's visibility at start-up (`overlays.list`), follows `overlay.state`,
   and calls it only when that differs from what is wanted: a client that
@@ -884,7 +911,8 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
 - **One check for both.** On `chart.visibility` / `chart.order` events and on
   a timer: every 10 s while Pirate Mode is on, every 60 s while it is off.
   Each check reads the host's own chart list (no request to the server), the
-  plugin's chart sets only when the host's chart ids change, and the
+  plugin's chart sets only when the host's chart ids change (the sea monster
+  reads them afresh when it plans a surfacing, §12.7), and the
   settings, once for both overlays, only while Pirate Mode is on (if they
   can't be read, e.g. not signed in, nothing changes). A check asked for
   while one runs runs once more after it, so the last event of a Pirate Mode
