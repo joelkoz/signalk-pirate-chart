@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { chartResourceName, chartSetOf, GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind } from '../src/shared/pirate-mode'
+import { chartResourceName, chartSetOf, GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind, shouldReloadHost } from '../src/shared/pirate-mode'
 import { OVERLAYS_RUNTIME_URL, plotterManifest, WIDGET_URL } from '../src/plotterext'
 
 const keys = { id: 'cs-keys', name: 'Florida Keys', hasChart: true }
@@ -44,6 +44,19 @@ test('the manifest offers one 1x1 Pirate Mode widget that needs widgets and char
   assert.equal(m.version, '1.2.3')
   assert.deepEqual(m.requires, ['widgets', 'charts'])
   assert.deepEqual(m.widgets, [{ id: 'pirate-mode', title: 'Pirate Mode', type: 'iframe', url: WIDGET_URL, size: '1x1' }])
+})
+
+test('a tap reloads the host only when it changed the symbols and the host can reload', () => {
+  assert.equal(shouldReloadHost(true, true), true)
+  assert.equal(shouldReloadHost(true, false), false, 'an older host: the tile asks for a reload instead')
+  assert.equal(shouldReloadHost(false, true), false, 'a chart-only tap (non-admin, or the setting already matched)')
+  assert.equal(shouldReloadHost(false, false), false)
+})
+
+test('the widget may reload the host, but does not need to', () => {
+  const m = plotterManifest('1.2.3') as { requires: string[]; optional: string[] }
+  assert.ok(m.optional.includes('ui.reload'))
+  assert.ok(!m.requires.includes('ui.reload'), 'a host without it still gets the widget')
 })
 
 test('the sea monster is an optional animated image overlay drawn by the one background runtime', () => {

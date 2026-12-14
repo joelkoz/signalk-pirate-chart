@@ -601,9 +601,15 @@ built with the web app, so the server's public web app mount serves it at
   it to false. With no drawn pirate chart, the tile says "No chart" and a tap
   changes nothing.
 - **Symbols need a host reload.** Freeboard-SK loads provider symbols only at
-  start-up and sign-in, and the Plotter Extensions API has no way to refresh
-  them, so after changing the setting the tile says "Reload to change
-  symbols". A live refresh is a later Freeboard-SK change (Joel, 2026-12-05).
+  start-up and sign-in, so after a tap that changes the setting the widget
+  reloads the host (`ui.reload`, an optional capability; Freeboard-SK
+  3.6.0-beta.3 and later). The tile shows its new state and "Reloading…" for
+  1.5 s first, which also gives the host time to save the chart change it
+  just made (a guess until the host waits for its own saves,
+  SignalK/freeboard-sk#1584). Only that host reloads; other screens keep the
+  old symbols until reloaded. A tap that changes only the chart (the setting already matched,
+  or a non-admin user) doesn't reload. On a host without `ui.reload`, or if
+  the call fails, the tile says "Reload to change symbols".
 - **Admins only for symbols.** The settings `PUT` is admin-only; for other
   users the tap still switches the chart and the tile says "Symbols: admin
   only".
@@ -621,8 +627,9 @@ built with the web app, so the server's public web app mount serves it at
   tap; a touch hold never shows the browser's own menu.
 
 Tests: chart matching (by id, by name, not-yet-drawn sets excluded, host
-order kept), the on/off changes and state, the manifest, and the tap / hold /
-nothing boundaries.
+order kept), the on/off changes and state, when a tap
+reloads the host (`shouldReloadHost`), the manifest (`ui.reload` optional,
+never required), and the tap / hold / nothing boundaries.
 
 ### 12.6 Pirate compass (Plotter Extensions)
 
