@@ -3,7 +3,7 @@
 Release notes for each version are on the
 [GitHub Releases page](https://github.com/joelkoz/signalk-pirate-chart/releases).
 
-## Unreleased
+## 0.14.2
 
 - **Pirate Mode reloads Freeboard-SK for you.** After a tap that switches the
   fantasy symbols, the widget reloads that Freeboard-SK so the new symbols
