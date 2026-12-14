@@ -2,14 +2,21 @@
 // The Pirate Mode widget (Plotter Extensions API). A tap shows the topmost
 // pirate chart and turns Use Fantasy Symbols on; another tap hides the pirate
 // charts and turns it off. The host must reload to pick up symbol changes, so
-// the tile says so after it changes them.
+// after changing them the widget reloads it (capability ui.reload), or on a
+// host without that says to reload.
 import { connectExtension, type ChartLayer, type DisplayState, type ExtensionClient } from 'signalk-plotterext-bus/extension'
 import flagSvg from '../../assets/symbols/jolly-roger.svg?raw'
-import { GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind } from '../../src/shared/pirate-mode'
+import { GESTURE, isPirateModeOn, pirateCharts, pirateModeChange, pressKind, shouldReloadHost } from '../../src/shared/pirate-mode'
 import { ApiError, getSettings, listChartSets, saveSettings } from './api'
 import './pirate-mode.css'
 
 const DEFAULT_CARD_ALPHA = 0.62
+const RELOAD_NOTE = 'Reload to change symbols'
+// The pause before the widget reloads the host: the tile shows its new state
+// meanwhile, and the host has time to save the chart change it just made. A
+// guess: Freeboard-SK's ui.reload doesn't yet wait for its own settings saves
+// (SignalK/freeboard-sk#1584).
+const RELOAD_DELAY_MS = 1500
 
 const tile = document.getElementById('tile') as HTMLButtonElement
 const stateText = document.getElementById('state')!
@@ -39,16 +46,35 @@ async function refresh(client: ExtensionClient): Promise<void> {
   render()
 }
 
-/** Turn Use Fantasy Symbols on or off; returns the note to show. */
-async function setSymbols(on: boolean): Promise<string> {
+/** Turn Use Fantasy Symbols on or off; returns the note to show, and whether the setting changed. */
+async function setSymbols(on: boolean): Promise<{ note: string; changed: boolean }> {
   try {
-    if ((await getSettings()).useFantasySymbols === on) return ''
+    if ((await getSettings()).useFantasySymbols === on) return { note: '', changed: false }
     await saveSettings({ useFantasySymbols: on })
-    return 'Reload to change symbols'
+    return { note: RELOAD_NOTE, changed: true }
   } catch (e) {
-    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return 'Symbols: admin only'
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return { note: 'Symbols: admin only', changed: false }
     console.warn('pirate-mode: could not change Use Fantasy Symbols', e)
-    return 'Symbols not changed'
+    return { note: 'Symbols not changed', changed: false }
+  }
+}
+
+/**
+ * Reload the host so it loads the symbols just switched; true once the host
+ * has agreed to. A tap is the user's own action, which is what the spec allows
+ * ui.reload for. If the call fails, the tile asks the user to reload.
+ */
+async function reloadHost(client: ExtensionClient): Promise<boolean> {
+  note('Reloading…')
+  await refresh(client).catch(() => {})
+  await new Promise((resolve) => setTimeout(resolve, RELOAD_DELAY_MS))
+  try {
+    await client.reload()
+    return true
+  } catch (e) {
+    console.warn('pirate-mode: the host did not reload', e)
+    note(RELOAD_NOTE)
+    return false
   }
 }
 
@@ -61,7 +87,9 @@ async function toggle(client: ExtensionClient): Promise<void> {
     if (!change) return note('No pirate chart')
     if (change.show.length) await client.chart.setVisibility(change.show, true)
     if (change.hide.length) await client.chart.setVisibility(change.hide, false)
-    note(await setSymbols(change.useFantasySymbols))
+    const symbols = await setSymbols(change.useFantasySymbols)
+    note(symbols.note)
+    if (shouldReloadHost(symbols.changed, client.hasCapability('ui.reload')) && (await reloadHost(client))) return
     await refresh(client)
   } catch (e) {
     console.warn('pirate-mode: toggle failed', e)

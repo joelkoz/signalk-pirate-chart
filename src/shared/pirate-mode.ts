@@ -46,6 +46,13 @@ export function pirateModeChange(pirate: readonly ChartEntry[], on: boolean): Pi
 }
 
 /**
+ * Whether a tap should reload the host: only when it changed the symbols
+ * setting (the host loads symbols at start-up), and only on a host that offers
+ * ui.reload. A tap that changes only the chart never reloads.
+ */
+export const shouldReloadHost = (symbolsChanged: boolean, hostCanReload: boolean): boolean => symbolsChanged && hostCanReload
+
+/**
  * The widget's gestures. A press and hold opens the host's widget dialog (where
  * the user moves or removes it), so only a quick, still press is a tap: a slow
  * press released before the hold completes, or a drag, does nothing.
