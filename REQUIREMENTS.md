@@ -802,7 +802,7 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   as it surfaces and as it sinks, centred under the visible body of the
   pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
   with it.
-- **Where.** Only over the topmost **shown** pirate chart that overlaps the
+- **Where.** Only over the topmost **shown** pirate chart drawn in the
   view, so it follows Pirate Mode and the host's chart list without its own
   switch. The path is a quadratic Bézier, 160–260 CSS px long, bent sideways,
   its ends kept 70 px inside the **screen**. The host's image is padded
@@ -966,9 +966,10 @@ two ships shown on the pirate chart fight: AIS targets, or one of them and
 your own boat. On by default, like the sea monster. It is make-believe on real
 ships, hence the rules below on who takes part and when it stops.
 
-- **Rules** (`src/shared/battle.ts`). Both ships lie on the shown pirate
-  chart, at least 50 CSS px inside the screen and 75–600 px apart. Your own
-  boat's battles get a 35% share when it has an opponent, and in 80% both ships
+- **Rules** (`src/shared/battle.ts`). Both ships lie where a shown
+  pirate chart is drawn (its blocks, not the box around them:
+  `src/shared/coverage.ts`), at least 50 CSS px inside the screen and 75–600 px
+  apart. Your own boat's battles get a 35% share when it has an opponent, and in 80% both ships
   are under way (0.3 m/s or more; your own boat always counts) when two such
   are in range (this goes first), or it would all happen among the boats in a
   harbour. The whole battle is planned before the first shot (`planBattle`):

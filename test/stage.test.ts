@@ -186,11 +186,13 @@ test('an act that fails to load is tried again at the next check', async () => {
 
 test('a battle ends on an alarm, on a failed read, and when a ship is gone; it asks for its two ships by id', async () => {
   const ships = [{ id: 'a', pos: [0.003, 0.003], self: false, moving: true }, { id: 'b', pos: [0.005, 0.003], self: false, moving: true }]
+  // The whole world at zoom 0.
+  let charts = [{ blocks: [[0, 0]], snapZoom: 0, minzoom: 0, maxzoom: 14 }] as never
   const stage: Stage = {
     request: () => REQ,
     viewOf: () => ({ center: [500, 350], rotation: 0 }),
     screen: () => ({ w: 1000, h: 700 }),
-    shownChart: async () => ({ bounds: [-1, -1, 1, 1] }) as never
+    shownCharts: async () => charts
   }
   const realFetch = globalThis.fetch
   const urls: string[] = []
@@ -218,6 +220,13 @@ test('a battle ends on an alarm, on a failed read, and when a ship is gone; it a
       scene.stop!()
     }
     assert.ok(urls[urls.length - 1].endsWith(`&ids=${encodeURIComponent('a,b')}`))
+    answer = () => ({ quiet: false, ships })
+    const world = charts
+    // Two blocks with the ships' own block missing between them.
+    charts = [{ blocks: [[2047, 2047], [2049, 2047]], snapZoom: 12, minzoom: 10, maxzoom: 14 }] as never
+    assert.equal(await battleAct.plan(stage), undefined, 'none in a gap of the chart')
+    charts = [...charts, ...world] as never
+    assert.ok(await battleAct.plan(stage), 'but on another chart shown there')
     answer = () => ({ quiet: true, ships })
     assert.equal(await battleAct.plan(stage), undefined, 'none starts during an alarm')
   } finally {

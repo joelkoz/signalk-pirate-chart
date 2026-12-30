@@ -90,7 +90,7 @@ async function plan(stage: Stage): Promise<Scene | undefined> {
   for (let tries = 0; tries < 2; tries++) {
     const req = stage.request()
     if (!req) return undefined
-    const cs = await stage.shownChart(req)
+    const [cs] = await stage.shownCharts(req)
     // The chart was picked for the old view.
     if (stage.request() !== req) continue
     // As it is after that wait: the paths are picked from here on.

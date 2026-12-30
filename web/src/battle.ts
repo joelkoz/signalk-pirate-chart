@@ -3,7 +3,8 @@
 // both give up. The whole battle is planned before the first shot (planBattle);
 // while it plays, the two ships' positions are read again every few seconds,
 // so the fire stays with the ship. The server says which ships may take part.
-import { BATTLE, battleDelayMs, boxContains, lonLatToScreen, pickPair, planBattle, type Battle, type Ship } from '../../src/shared/battle'
+import { BATTLE, battleDelayMs, lonLatToScreen, pickPair, planBattle, type Battle, type Ship } from '../../src/shared/battle'
+import { drawnAt } from '../../src/shared/coverage'
 import { lonLatToCss, type Pt } from '../../src/shared/sea-monster'
 import { listShips } from './api'
 import { drawBattle } from './battle-art'
@@ -53,15 +54,16 @@ function sceneOf(stage: Stage, pair: [Ship, Ship], battle: Battle): Scene {
 async function plan(stage: Stage): Promise<Scene | undefined> {
   const req = stage.request()
   if (!req) return undefined
-  const cs = await stage.shownChart(req)
-  if (!cs) return undefined
+  const charts = await stage.shownCharts(req)
+  if (!charts.length) return undefined
   const { quiet, ships } = await listShips(req.bounds)
   // The view moved away meanwhile: skip this turn.
   if (quiet || stage.request() !== req) return undefined
   const view = stage.viewOf(req)
   const screen = stage.screen(req)
-  // Only on the pirate chart: never on the charts beside it.
-  const placed = ships.filter((s) => boxContains(cs.bounds, s.pos)).map((s) => ({ ...s, at: lonLatToScreen(req, view, screen, s.pos) }))
+  // Only where a pirate chart is drawn: never on the charts beside it, or in its gaps.
+  const drawn = charts.map((cs) => drawnAt(cs, req.zoom))
+  const placed = ships.filter((s) => drawn.some((on) => on(s.pos))).map((s) => ({ ...s, at: lonLatToScreen(req, view, screen, s.pos) }))
   const pair = pickPair(Math.random, placed, screen)
   if (!pair) return undefined
   const [a, b] = pair

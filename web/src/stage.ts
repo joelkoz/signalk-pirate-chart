@@ -17,6 +17,7 @@
 // host's margin or a head-up turn under its threshold brings no new request.
 import type { ExtensionClient, MapViewEvent, OverlayRequestEvent } from 'signalk-plotterext-bus/extension'
 import { clearAspect, screenSize } from '../../src/shared/compass'
+import { drawnIn } from '../../src/shared/coverage'
 import { chartSetOf } from '../../src/shared/pirate-mode'
 import { LivePacer, MONSTER, boundsOverlap, lonLatToMerc, type ImageBox, type Pt, type Sent, type ViewAt, type Wait } from '../../src/shared/sea-monster'
 import type { PluginSettings } from '../../src/shared/settings'
@@ -49,8 +50,8 @@ export interface Stage {
   viewOf: (req: OverlayRequestEvent) => ViewAt
   /** The screen's size, CSS px. */
   screen: (req: OverlayRequestEvent) => { w: number; h: number }
-  /** The topmost shown pirate chart that overlaps the view. */
-  shownChart: (req: OverlayRequestEvent) => Promise<ChartSet | undefined>
+  /** The shown pirate charts that are drawn somewhere in the view, topmost first. */
+  shownCharts: (req: OverlayRequestEvent) => Promise<ChartSet[]>
 }
 
 export interface Act {
@@ -172,19 +173,17 @@ function sendFrame(client: ExtensionClient, answering?: OverlayRequestEvent): Pr
   return result
 }
 
-/** The topmost shown pirate chart that overlaps the view. */
-async function shownChart(req: OverlayRequestEvent): Promise<ChartSet | undefined> {
-  if (!context) return undefined
+/** The shown pirate charts that are drawn somewhere in the view, topmost first. */
+async function shownCharts(req: OverlayRequestEvent): Promise<ChartSet[]> {
+  if (!context) return []
   // Fresh: a set that finished re-rendering, or was edited to new bounds, keeps its id.
   const { charts, sets } = await context.pirate({ fresh: true })
   // Only sets the water check answers for: a name is not unique, and a set re-rendering keeps hasChart.
   const ready = sets.filter((s) => s.hasChart && s.state === 'ready')
-  for (const entry of charts) {
-    if (!entry.visible) continue
-    const cs = chartSetOf(entry, ready)
-    if (cs && boundsOverlap(cs.bounds, req.bounds)) return cs
-  }
-  return undefined
+  return charts
+    .filter((entry) => entry.visible)
+    .map((entry) => chartSetOf(entry, ready))
+    .filter((cs): cs is ChartSet => cs !== undefined && boundsOverlap(cs.bounds, req.bounds) && drawnIn(cs, req.zoom, req.bounds))
 }
 
 /** Where `req`'s view is now: as `map.view` last reported it, else as the request had it. */
@@ -201,7 +200,7 @@ const stage: Stage = {
     if (clearAspect(req.rotation)) aspect = screen.w / screen.h
     return screen
   },
-  shownChart
+  shownCharts
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))

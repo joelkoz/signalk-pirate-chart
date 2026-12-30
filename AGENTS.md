@@ -29,6 +29,7 @@ src/
   plotterext.ts       Plotter Extensions manifest (the Pirate Mode widget, the sea monster and pirate compass overlays)
   water.ts            open-water checks for the sea monster, from a chart set's cached source tiles
   ships.ts            which ships may take part in a ship battle, from the server's data model
+  shared/coverage.ts  where a chart set is really drawn (its blocks, not its bounds)
   shared/battle.ts    ship battle rules (turns, hits, picking a pair) and screen math
   shared/sea-monster.ts  sea monster rules and art catalog (timing, paths, phases, map math)
   shared/pirate-mode.ts  Pirate Mode rules: which host charts are ours, on/off changes
