@@ -10,6 +10,8 @@ import type { Pt } from './shared/sea-monster'
 export const MAX_AGE_MS = 6 * 60_000
 /** The same for a ship already fighting, ms, so a late report does not end its battle: Freeboard-SK then removes it. */
 export const MAX_AGE_FIGHTING_MS = 9 * 60_000
+/** The least speed of a ship under way, m/s. */
+const MIN_WAY = 0.3
 /** The most ships in one answer: the nearest to the middle of the box, and always your own boat. */
 export const MAX_SHIPS = 60
 
@@ -50,7 +52,8 @@ function shipOf(id: string, v: unknown, self: boolean, now: number, maxAgeMs: nu
   const state = String(at(v, 'navigation.state')?.value ?? '').toLowerCase().replace(/[-_]/g, ' ')
   // Your own boat may fight at anchor.
   if (STATES_OUT.has(state) && !(self && (state === 'anchored' || state === 'moored'))) return undefined
-  return { id, pos: p, self }
+  const sog = at(v, 'navigation.speedOverGround')?.value
+  return { id, pos: p, self, moving: typeof sog === 'number' && sog >= MIN_WAY }
 }
 
 /** The natures of a DSC distress call, as the server's NMEA parsers name its notification. */

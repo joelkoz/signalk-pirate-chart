@@ -47,7 +47,7 @@ test('ships fire in turn: a miss is answered, a hit ends it, and both give up in
 })
 
 const screen = { w: 1000, h: 700 }
-const ship = (x: number, y: number, self = false): { self: boolean; at: Pt } => ({ self, at: [x, y] })
+const ship = (x: number, y: number, self = false, moving = true): { self: boolean; moving: boolean; at: Pt } => ({ self, moving, at: [x, y] })
 
 test('a pair is on screen and within range, or there is no battle', () => {
   assert.equal(pickPair(Math.random, [], screen), null)
@@ -64,6 +64,15 @@ test('your own boat gets its share of battles in a crowd', () => {
   let own = 0
   for (let i = 0; i < 1000; i++) if (pickPair(rand, crowd, screen)!.some((s) => s.self)) own++
   assert.ok(own > 270 && own < 430, `${own} of 1000`)
+})
+
+test('ships under way are picked over a harbour full of boats, but not always', () => {
+  const rand = seeded(5)
+  const harbour = Array.from({ length: 30 }, (_, i) => ship(600 + (i % 6) * 60, 100 + Math.floor(i / 6) * 90, false, false))
+  let atSea = 0
+  for (let i = 0; i < 1000; i++) if (pickPair(rand, [...harbour, ship(150, 600), ship(350, 600)], screen)!.every((s) => s.moving)) atSea++
+  assert.ok(atSea > 750 && atSea < 870, `${atSea} of 1000`)
+  assert.ok(pickPair(rand, harbour, screen), 'boats lying still fight too')
 })
 
 test('a place on screen comes back from lon/lat, at any rotation and across the antimeridian', () => {
@@ -148,7 +157,7 @@ test('nobody in trouble, or helping someone who is, takes part', () => {
 
 test('your own boat takes part at rest, but not aground or as a rescue vessel', () => {
   const own = (state: string): unknown => shipsIn({ [SELF]: vessel({ sog: 0, state }) }, SELF, BOX, NOW).ships
-  assert.deepEqual(own('anchored'), [{ id: SELF, pos: [-81, 24.5], self: true }])
+  assert.deepEqual(own('anchored'), [{ id: SELF, pos: [-81, 24.5], self: true, moving: false }])
   assert.deepEqual(own('aground'), [])
   assert.deepEqual(shipsIn({ [SELF]: vessel({ type: 51 }) }, SELF, BOX, NOW).ships, [])
 })

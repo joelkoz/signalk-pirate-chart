@@ -355,7 +355,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
 | GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
-| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north`, optional `ids=a,b` → `{ quiet, ships: [{ id, pos: [lon, lat], self }] }`; 400 for a bad box |
+| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north`, optional `ids=a,b` → `{ quiet, ships: [{ id, pos: [lon, lat], self, moving }] }`; 400 for a bad box |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -965,8 +965,10 @@ your own boat. On by default, like the sea monster. It is make-believe on real
 ships, hence the rules below on who takes part and when it stops.
 
 - **Rules** (`src/shared/battle.ts`). Both ships lie on the shown pirate
-  chart, at least 50 CSS px inside the screen and 100–420 px apart. Your own
-  boat's battles get a 35% share when it has an opponent. The whole battle is
+  chart, at least 50 CSS px inside the screen and 75–600 px apart. Your own
+  boat's battles get a 35% share when it has an opponent, and in 80% both ships
+  are under way (0.3 m/s or more; your own boat always counts) when two such
+  are in range, or it would all happen among the boats in a harbour. The whole battle is
   planned before the first shot (`planBattle`): the ships fire in turn, each
   shot hits with a chance of 35%, a miss lands 40–62 px from the target and is
   answered, a hit sets the target on fire for 11 s and ends it, and after 6

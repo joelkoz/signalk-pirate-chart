@@ -8,8 +8,8 @@ export const BATTLE = {
   minDelayMs: 40_000,
   maxDelayMs: 100_000,
   /** How far apart on screen two ships may be to fight, CSS px. */
-  minRangePx: 100,
-  maxRangePx: 420,
+  minRangePx: 75,
+  maxRangePx: 600,
   /** Keep both ships this far inside the screen, CSS px. */
   marginPx: 50,
   /** The chance that a shot hits. */
@@ -30,6 +30,8 @@ export const BATTLE = {
   missMaxPx: 62,
   /** The chance that a battle is one of your own boat's, when it has an opponent. */
   selfChance: 0.35,
+  /** The chance that both ships are under way, when two such are in range. */
+  underWayChance: 0.8,
   /** How often the two ships' positions are read during a battle, ms. */
   pollMs: 3_000
 } as const
@@ -41,6 +43,8 @@ export interface Ship {
   pos: Pt
   /** Your own boat. */
   self: boolean
+  /** Making way, not lying still. */
+  moving: boolean
 }
 
 /** The answer of `GET /api/ships`. */
@@ -93,10 +97,12 @@ export function planBattle(rand: Rand, rangePx: number): Battle {
 /**
  * Two ships to fight, from ships with their place on screen: both well inside
  * it and within range. Your own boat's battles are picked with
- * `BATTLE.selfChance`, or a busy harbour would hardly ever have one. Null
+ * `BATTLE.selfChance`, or a busy harbour would hardly ever have one, and
+ * likewise ships under way with `BATTLE.underWayChance`, or it would all
+ * happen among the boats in a harbour. Null
  * when no two ships will do.
  */
-export function pickPair<T extends { self: boolean; at: Pt }>(rand: Rand, ships: readonly T[], screen: { w: number; h: number }): [T, T] | null {
+export function pickPair<T extends { self: boolean; moving: boolean; at: Pt }>(rand: Rand, ships: readonly T[], screen: { w: number; h: number }): [T, T] | null {
   const m = BATTLE.marginPx
   const on = ships.filter(({ at: [x, y] }) => x >= m && x <= screen.w - m && y >= m && y <= screen.h - m)
   const own: [T, T][] = []
@@ -107,7 +113,10 @@ export function pickPair<T extends { self: boolean; at: Pt }>(rand: Rand, ships:
       if (d < BATTLE.minRangePx || d > BATTLE.maxRangePx) continue
       ;(on[i].self || on[j].self ? own : others).push([on[i], on[j]])
     }
-  const from = own.length && (!others.length || rand() < BATTLE.selfChance) ? own : others
+  const group = own.length && (!others.length || rand() < BATTLE.selfChance) ? own : others
+  // Your own boat counts as under way: only its opponent matters.
+  const underWay = group.filter((p) => p.every((s) => s.moving || s.self))
+  const from = underWay.length && rand() < BATTLE.underWayChance ? underWay : group
   return from.length ? from[Math.min(from.length - 1, Math.floor(rand() * from.length))] : null
 }
 

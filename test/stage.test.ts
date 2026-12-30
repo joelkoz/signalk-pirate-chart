@@ -170,7 +170,7 @@ test('an act that fails to load is tried again at the next check', async () => {
 })
 
 test('a battle ends on an alarm, on a failed read, and when a ship is gone; it asks for its two ships by id', async () => {
-  const ships = [{ id: 'a', pos: [0.003, 0.003], self: false }, { id: 'b', pos: [0.005, 0.003], self: false }]
+  const ships = [{ id: 'a', pos: [0.003, 0.003], self: false, moving: true }, { id: 'b', pos: [0.005, 0.003], self: false, moving: true }]
   const stage: Stage = {
     request: () => REQ,
     viewOf: () => ({ center: [500, 350], rotation: 0 }),
