@@ -96,7 +96,7 @@ markers, or `anchorage`) and press **Add**. The symbol is drawn there at its own
 size. An id can belong to one symbol only, and it wins over the symbol that
 normally replaces that marker. Press **Save** when you're done.
 
-- **Fantasy route, waypoint and vessel symbols**: a Jolly Roger at the start of
+- **Fantasy route, waypoint and vessel symbols**: a Blue Peter flag at the start of
   a route, a big red X at the end, a pointing hand along each leg, your own
   boat as the captain's ship, a dagger for plain waypoints and an old anchor
   for anchorages. Pen-stroke arrows show the tidal and ocean currents. It also

@@ -89,7 +89,7 @@ the code. None of them blocks this plugin, but they belong in an FSK docs fix.
 | id | Fantasy design | Priority |
 |---|---|---|
 | `route-end` | **Big red "X marks the spot"**: two brush strokes in red ink with a faint drop shadow on the parchment. Anchor at the crossing. | **Must**: the signature joke of the whole option. |
-| `route-start` | **Small Jolly Roger pennant on a staff**, planted like the stock flag. Anchor at the foot of the staff. | **Must**: pairs with the X. |
+| `route-start` | **The Blue Peter (code flag P, "about to sail") on a staff**, planted like the stock flag. Anchor at the foot of the staff. | **Must**: pairs with the X. |
 | `route-waypoint` | **A pointing hand (manicule ☞)** in ink, finger toward 12 o'clock, so FSK turns it along each leg. Alternative: a small cutlass, point up. Anchor at the middle of the hand. | **Must**: the manicule is a genuine old-map device and shows the direction of travel. |
 
 Note: in the *Classic* and *Chevrons* styles an override of `route-waypoint`
@@ -288,7 +288,7 @@ Decided:
 
 - **Core override list** (Joel, 2026-12-04): the 16 "must" items, each as an
   `fsk:<id>` alias:
-  - Route: `route-start` (Jolly Roger pennant), `route-waypoint` (pointing
+  - Route: `route-start` (Blue Peter), `route-waypoint` (pointing
     hand), `route-end` (big red X).
   - Own vessel: `vessel-self` (the captain's ship), plus `vessel-self-right`,
     the same ship mirrored (see *Variants* below).

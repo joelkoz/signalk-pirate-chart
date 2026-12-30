@@ -1,3 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="37" height="37" viewBox="0 0 74 74">
-<path d="M30 28 L18 8 L34 18 L40 6 L44 24 Z" fill="#5e8a3a" stroke="#3a2412" stroke-width="1.6" stroke-linejoin="round"/><path d="M20 40 C22 26 44 24 52 34 C58 42 52 48 44 46 C38 45 32 48 26 46 Z" fill="#4f7a30" stroke="#3a2412" stroke-width="2"/><path d="M50 34 Q58 26 66 30 L60 33 L66 36 Q58 40 54 38" fill="#4f7a30" stroke="#3a2412" stroke-width="1.6"/><circle cx="60" cy="31" r="1.4" fill="#f0c840"/><path d="M20 40 Q8 44 12 34" fill="none" stroke="#3a2412" stroke-width="2"/><path d="M66 33 Q72 30 72 26 M66 34 Q73 36 72 40" stroke="#e07020" stroke-width="2" fill="none"/><path d="M8 52 H66 L62 58 L66 64 H8 L12 58 Z" fill="#f4ead0" stroke="#3a2412" stroke-width="1.6" stroke-linejoin="round"/><path d="M18 58 H56" stroke="#3a2412" stroke-width="1.2" stroke-dasharray="3 2"/>
+<g stroke="#3a2412" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<path d="M34 30 C30 18 20 9 6 8 C11 13 12 17 11 21 C16 19 20 21 21 26 C25 23 29 25 30 32 Z" fill="#7a9a45"/>
+<path d="M16 46 C8 48 3 43 6 36 C8 40 12 41 16 39 C21 30 34 27 42 32 C44 24 46 16 54 14 L53 8 L59 14 C62 15 65 18 70 19 C71 22 69 24 65 24 L58 25 C55 27 55 31 55 35 C55 45 48 50 38 50 C29 50 22 44 16 46 Z" fill="#5e8a3a"/>
+<path d="M36 31 C34 17 40 8 54 3 C51 9 52 13 54 16 C49 16 47 19 48 23 C43 23 41 27 44 34 Z" fill="#8fae52"/>
+</g>
+<circle cx="58" cy="18.5" r="2" fill="#f0c840" stroke="#3a2412" stroke-width="1"/>
+<path d="M69 24 C73 27 70 30 73 33 C68 33 66 30 66 26 Z" fill="#e07020" stroke="#8a3a10" stroke-width="1.2" stroke-linejoin="round"/>
+<g stroke="#3a2412" stroke-width="2" stroke-linejoin="round">
+<path d="M8 53 H66 V68 H8 Z" fill="#f4ead0"/>
+<path d="M8 53 C2 53 2 61 8 61 V68 C2 68 1 56 8 53 Z M66 53 C72 53 72 61 66 61 V68 C72 68 73 56 66 53 Z" fill="#d9c79a"/>
+</g>
+<g fill="none" stroke="#3a2412" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(14.0 57.5)" d="M0 0V6H2Q5 6 5 3Q5 0 2 0Z"/><path transform="translate(20.8 57.5)" d="M0 6V0H3Q5 0 5 1.5Q5 3 3 3H0M3 3L5 6"/><path transform="translate(27.6 57.5)" d="M0 6L2.5 0L5 6M1 4H4"/><path transform="translate(34.4 57.5)" d="M5 1Q4 0 2.5 0Q0 0 0 3Q0 6 2.5 6Q5 6 5 3.5H3"/><path transform="translate(41.2 57.5)" d="M2.5 0Q0 0 0 3Q0 6 2.5 6Q5 6 5 3Q5 0 2.5 0Z"/><path transform="translate(48.0 57.5)" d="M0 6V0L5 6V0"/><path transform="translate(54.8 57.5)" d="M5 1Q4 0 2.5 0Q0 0 0 1.5Q0 3 2.5 3Q5 3 5 4.5Q5 6 2.5 6Q1 6 0 5"/></g>
 </svg>
