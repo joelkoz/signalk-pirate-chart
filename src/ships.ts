@@ -1,15 +1,15 @@
 // Which ships may take part in a ship battle (GET /api/ships): your own boat
-// and the AIS targets under way inside a box, read from the server's data
+// and the AIS targets inside a box that are not moored or anchored, read from the server's data
 // model. The battles are make-believe on real ships, so anything in, or
 // attending to, real trouble is left out, and an active alarm, a distress call
 // or a distress beacon stops them all.
 import { boxContains, type Box, type Ship, type ShipsAnswer } from './shared/battle'
 import type { Pt } from './shared/sea-monster'
 
-/** A position older than this is not where the ship is, ms. */
-export const MAX_AGE_MS = 3 * 60_000
-/** An AIS target slower than this (m/s) lies still: Freeboard-SK draws many of those as dots. */
-export const MIN_SPEED = 0.3
+/** A position older than this is stale, ms: Freeboard-SK's own default, after which it draws a ghost ship. */
+export const MAX_AGE_MS = 6 * 60_000
+/** The same for a ship already fighting, ms, so a late report does not end its battle: Freeboard-SK then removes it. */
+export const MAX_AGE_FIGHTING_MS = 9 * 60_000
 /** The most ships in one answer: the nearest to the middle of the box, and always your own boat. */
 export const MAX_SHIPS = 60
 
@@ -40,17 +40,13 @@ function lonLat(p: unknown): Pt | undefined {
   return typeof lon === 'number' && typeof lat === 'number' && Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : undefined
 }
 
-function shipOf(id: string, v: unknown, self: boolean, now: number): Ship | undefined {
+function shipOf(id: string, v: unknown, self: boolean, now: number, maxAgeMs: number): Ship | undefined {
   const pos = at(v, 'navigation.position')
   const p = lonLat(pos?.value)
-  if (!p || !isFresh(pos?.timestamp, now, MAX_AGE_MS)) return undefined
+  if (!p || !isFresh(pos?.timestamp, now, maxAgeMs)) return undefined
   if (MMSI_OUT.test(mmsiOf(id, v))) return undefined
   const type = at(v, 'design.aisShipType')?.value
   if (isTree(type) && TYPES_OUT.has(Number(type.id))) return undefined
-  if (!self) {
-    const sog = at(v, 'navigation.speedOverGround')?.value
-    if (typeof sog !== 'number' || sog < MIN_SPEED) return undefined
-  }
   const state = String(at(v, 'navigation.state')?.value ?? '').toLowerCase().replace(/[-_]/g, ' ')
   // Your own boat may fight at anchor.
   if (STATES_OUT.has(state) && !(self && (state === 'anchored' || state === 'moored'))) return undefined
@@ -102,7 +98,8 @@ function hasBeacon(tree: unknown, box: Box, now: number): boolean {
 
 /**
  * The ships that may fight inside `box`, from the data model's `vessels` and
- * `sar` (by id). `keep`: ids the ship limit does not apply to.
+ * `sar` (by id). `keep`: the ids of ships already
+ * fighting, which the ship limit does not drop and an older position will do for.
  */
 export function shipsIn(vessels: unknown, selfId: string, box: Box, now: number, sar?: unknown, keep: readonly string[] = []): ShipsAnswer {
   const quiet: ShipsAnswer = { quiet: true, ships: [] }
@@ -120,7 +117,7 @@ export function shipsIn(vessels: unknown, selfId: string, box: Box, now: number,
       // Later, or with any other alarm of its own, the ship itself still stays out.
       if (distress || isAlarm(n.value)) troubled = true
     }
-    const s = troubled ? undefined : shipOf(id, v, id === self, now)
+    const s = troubled ? undefined : shipOf(id, v, id === self, now, keep.includes(id) ? MAX_AGE_FIGHTING_MS : MAX_AGE_MS)
     if (s && boxContains(box, s.pos)) ships.push(s)
   }
   if (ships.length > MAX_SHIPS) {

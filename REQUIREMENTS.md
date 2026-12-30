@@ -972,8 +972,11 @@ ships, hence the rules below on who takes part and when it stops.
   answered, a hit sets the target on fire for 11 s and ends it, and after 6
   misses both give up.
 - **Who takes part** (`src/ships.ts`, on the server, as a host streams only
-  the own boat's data to an extension). AIS targets with a position under 3
-  minutes old, making at least 0.3 m/s; your own boat also at rest. Never:
+  the own boat's data to an extension). AIS targets with a position under 6
+  minutes old (Freeboard-SK's stale age; 9 for a ship already fighting, so a
+  late report does not end a battle), whatever their speed: many lie still
+  without saying so, and Freeboard-SK draws them as ships. Your own boat also
+  at anchor or moored. Never:
   AIS-SART, MOB and EPIRB beacons, search and rescue aircraft and vessels,
   medical transports, and any ship aground, not under command, anchored or
   moored. At most 60 ships, nearest the middle of the box, but always the own

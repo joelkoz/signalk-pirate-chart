@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BATTLE, battleDelayMs, boxContains, lonLatToScreen, parseBox, pickPair, planBattle, type Box } from '../src/shared/battle'
 import { cssToLonLat, lonLatToMerc, screenToImage, type Pt } from '../src/shared/sea-monster'
-import { BEACON_MS, DISTRESS_MS, hasAlarm, MAX_AGE_MS, MAX_SHIPS, shipsIn } from '../src/ships'
+import { BEACON_MS, DISTRESS_MS, hasAlarm, MAX_AGE_FIGHTING_MS, MAX_AGE_MS, MAX_SHIPS, shipsIn } from '../src/ships'
 
 /** A repeatable random source. */
 function seeded(seed: number): () => number {
@@ -104,19 +104,28 @@ const vessel = (o: { sog?: number; state?: string; type?: number; age?: number; 
 const ids = (vessels: Record<string, unknown>): string[] => shipsIn(vessels, `vessels.${SELF}`, BOX, NOW).ships.map((s) => s.id)
 const mmsi = (n: number): string => `urn:mrn:imo:mmsi:${n}`
 
-test('ships under way fight; still, stale and far ones do not', () => {
+test('ships fight whatever their speed; moored, stale and far ones do not', () => {
   assert.deepEqual(
     ids({
       [mmsi(367000001)]: vessel(),
-      [mmsi(367000002)]: vessel({ sog: 0.1 }),
+      [mmsi(367000002)]: vessel({ sog: 0 }),
       [mmsi(367000003)]: vessel({ sog: undefined }),
       [mmsi(367000004)]: vessel({ age: MAX_AGE_MS + 1 }),
       [mmsi(367000005)]: vessel({ lon: -70 }),
       [mmsi(367000006)]: vessel({ state: 'moored' }),
-      [mmsi(367000007)]: {}
+      [mmsi(367000007)]: vessel({ state: 'anchored' }),
+      [mmsi(367000008)]: {}
     }),
-    [mmsi(367000001)]
+    [mmsi(367000001), mmsi(367000002), mmsi(367000003)]
   )
+})
+
+test('a late position does not take a ship out of its battle, but trouble does', () => {
+  const id = mmsi(367000001)
+  const kept = (v: Record<string, unknown>): number => shipsIn({ [id]: v }, SELF, BOX, NOW, undefined, [id]).ships.length
+  assert.equal(kept(vessel({ age: MAX_AGE_MS + 1 })), 1)
+  assert.equal(kept(vessel({ age: MAX_AGE_FIGHTING_MS + 1 })), 0)
+  assert.equal(kept(vessel({ state: 'not under command' })), 0)
 })
 
 test('nobody in trouble, or helping someone who is, takes part', () => {
