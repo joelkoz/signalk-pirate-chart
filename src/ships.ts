@@ -63,18 +63,28 @@ const DISTRESS = new Set([
 ])
 /** How long a distress heard keeps the peace, ms: nothing on the server clears a DSC one. */
 export const DISTRESS_MS = 60 * 60_000
+/** How long one source's own notification counts beside the current one, ms. */
+const SOURCE_MS = 60 * 60_000
 /** How long a distress beacon last heard does, ms. */
 export const BEACON_MS = 10 * 60_000
 
 const isFresh = (timestamp: unknown, now: number, maxMs: number): boolean => now - Date.parse(String(timestamp)) <= maxMs
 
-/** Every notification in a tree, each source's own included: its name, value and time. */
-function* notifications(node: unknown, name = ''): Generator<{ name: string; value: Tree; timestamp: unknown }> {
+/**
+ * Every notification in a tree: its name, value and time. Besides the current
+ * value, each source's own is included while it is recent: one source must not
+ * hide another's alarm, but an old one stays there for good when another source
+ * clears it.
+ */
+function* notifications(node: unknown, now: number, name = ''): Generator<{ name: string; value: Tree; timestamp: unknown }> {
   if (!isTree(node)) return
   if (isTree(node.value)) yield { name, value: node.value, timestamp: node.timestamp }
   for (const [k, child] of Object.entries(node)) {
-    if (k === 'values' && isTree(child)) for (const v of Object.values(child)) yield* notifications(v, name)
-    else if (k !== 'value') yield* notifications(child, k)
+    if (k === 'values' && isTree(child)) {
+      for (const v of Object.values(child)) {
+        if (isTree(v) && isFresh(v.timestamp, now, SOURCE_MS)) yield* notifications(v, now, name)
+      }
+    } else if (k !== 'value') yield* notifications(child, now, k)
   }
 }
 
@@ -83,8 +93,8 @@ const isAlarm = (value: Tree): boolean => value.state === 'alarm' || value.state
 const isDistress = (name: string, value: Tree): boolean => DISTRESS.has(name) && (value.state === undefined || isAlarm(value))
 
 /** Whether any notification in the tree, from any source, is an alarm or an emergency. */
-export function hasAlarm(node: unknown): boolean {
-  for (const n of notifications(node)) if (isAlarm(n.value)) return true
+export function hasAlarm(node: unknown, now: number): boolean {
+  for (const n of notifications(node, now)) if (isAlarm(n.value)) return true
   return false
 }
 
@@ -109,11 +119,11 @@ export function shipsIn(vessels: unknown, selfId: string, box: Box, now: number,
   if (hasBeacon(sar, box, now) || hasBeacon(vessels, box, now)) return quiet
   if (!isTree(vessels)) return { quiet: false, ships: [] }
   const self = selfId.replace(/^vessels\./, '')
-  if (hasAlarm(at(vessels[self], 'notifications'))) return quiet
+  if (hasAlarm(at(vessels[self], 'notifications'), now)) return quiet
   const ships: Ship[] = []
   for (const [id, v] of Object.entries(vessels)) {
     let troubled = false
-    for (const n of notifications(at(v, 'notifications'))) {
+    for (const n of notifications(at(v, 'notifications'), now)) {
       const distress = isDistress(n.name, n.value)
       // A distress call heard, wherever it came from: no games while it may be going on.
       if (distress && isFresh(n.timestamp, now, DISTRESS_MS)) return quiet

@@ -42,8 +42,7 @@ const REQ = {
 const set = (seaMonster: boolean, shipBattles: boolean): PluginSettings => ({ seaMonster, shipBattles }) as PluginSettings
 const state = (visible: boolean): OverlayStateEvent => ({ overlayId: 'sea-monster', visible, opacity: 1, suspended: false }) as OverlayStateEvent
 
-function fakeAct(name: string, lengthMs: number, planMs = 0): { act: Act; log: string[] } {
-  const log: string[] = []
+function fakeAct(name: string, lengthMs: number, planMs = 0, log: string[] = []): { act: Act; log: string[] } {
   const scene = (): Scene => {
     let begun = 0
     return {
@@ -98,13 +97,29 @@ afterEach(async () => {
 const def = (setting: ActDef['setting'], act: Act): ActDef => ({ label: setting, setting, load: async () => act })
 
 test('acts play one at a time, and each ends on an empty frame', async () => {
-  const a = fakeAct('monster', 250), b = fakeAct('battle', 250)
+  // Both are planned at once; the second must wait for the first to end.
+  const log: string[] = []
+  const a = fakeAct('monster', 300, 50, log), b = fakeAct('battle', 300, 80, log)
   const { rt, frames } = await open([def('seaMonster', a.act), def('shipBattles', b.act)])
   rt.onSettings!(set(true, true))
-  await until(() => a.log.includes('stop') || b.log.includes('stop'), 'a scene ends')
-  await until(() => frames.length > 1 && frames[frames.length - 1].length === 0, 'an empty frame')
-  assert.ok(frames.every((f) => f.length <= 1), 'never two scenes in one frame')
+  await until(() => log.includes('stop'), 'a scene ends')
+  await wait(400)
+  const curtain = log.filter((l) => l !== 'plan')
+  curtain.forEach((l, i) => assert.equal(l, i % 2 ? 'stop' : 'start', curtain.join(' ')))
   assert.ok(frames.some((f) => f.length === 1))
+  assert.ok(frames.some((f, i) => i > 0 && f.length === 0 && frames[i - 1].length === 1), 'an empty frame after a scene')
+})
+
+test('an act whose turn comes while another plays gets it afterwards', async () => {
+  const a = fakeAct('monster', 1_000), b = fakeAct('battle', 100, 200)
+  // The monster plays once, then leaves the stage free.
+  let first = true
+  const once: Act = { ...a.act, delayMs: () => (first ? ((first = false), 10) : 60_000) }
+  const { rt } = await open([def('seaMonster', once), def('shipBattles', b.act)])
+  rt.onSettings!(set(true, true))
+  await until(() => a.log.includes('start'), 'the monster plays')
+  await until(() => b.log.includes('start'), 'the battle after it', 8_000)
+  assert.ok(a.log.includes('stop'))
 })
 
 test('only the act whose setting is on is loaded', async () => {

@@ -782,16 +782,18 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
 
 - **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
   on and the `seaMonster` setting (§10, a switch on the Configuration page)
-  is on, and the host shows the overlay (visible, not suspended); otherwise
-  its layer is hidden and costs nothing (§12.8). Its `preferredLiveInterval`
-  (66 ms) makes it the host's one animated overlay (Freeboard-SK animates one
+  is on, and the host shows the overlay (visible, not suspended). With the
+  `shipBattles` setting off too, or Pirate Mode off, the layer is hidden and
+  costs nothing (§12.8). Its `preferredLiveInterval`
+  (66 ms) makes it, with the ship battles that share it (§12.9), the host's one
+  animated overlay (Freeboard-SK animates one
   at a time, `MAX_ANIMATED_OVERLAYS`) whenever it is shown: all of a Pirate
-  Mode session with the setting on, not only while it surfaces, since
+  Mode session with either setting on, not only while it surfaces, since
   hiding it between surfacings would save the host's config each time. It
   also takes an active-overlay slot beside the compass's (two of the four).
   That is by choice: Pirate Mode is a view for guests, where wind particles
   or currents animating under a sea serpent are not needed. Hidden (Pirate
-  Mode or the setting off) it gives both slots back.
+  Mode or both settings off) it gives both slots back.
   Turning off stops a surfacing and sends one empty live frame. The
   monster's code loads the first time it is wanted, its surfacing timer runs
   only while it is wanted, and a look's pictures load the first time that
@@ -968,11 +970,11 @@ ships, hence the rules below on who takes part and when it stops.
   chart, at least 50 CSS px inside the screen and 75–600 px apart. Your own
   boat's battles get a 35% share when it has an opponent, and in 80% both ships
   are under way (0.3 m/s or more; your own boat always counts) when two such
-  are in range, or it would all happen among the boats in a harbour. The whole battle is
-  planned before the first shot (`planBattle`): the ships fire in turn, each
-  shot hits with a chance of 35%, a miss lands 40–62 px from the target and is
-  answered, a hit sets the target on fire for 11 s and ends it, and after 6
-  misses both give up.
+  are in range (this goes first), or it would all happen among the boats in a
+  harbour. The whole battle is planned before the first shot (`planBattle`):
+  the ships fire in turn, each shot hits with a chance of 35%, a miss lands
+  40–62 px beside or beyond the target and is answered, a hit sets the target
+  on fire for 11 s and ends it, and after 6 misses both give up.
 - **Who takes part** (`src/ships.ts`, on the server, as a host streams only
   the own boat's data to an extension). AIS targets with a position under 6
   minutes old (Freeboard-SK's stale age; 9 for a ship already fighting, so a
@@ -985,7 +987,7 @@ ships, hence the rules below on who takes part and when it stops.
   boat and (`ids`) the two of a battle that is on.
 - **It stops for real trouble.** The route answers `quiet`, and no battle
   starts, while any own-boat notification is in state `alarm` or `emergency`
-  from any source; for an hour after a distress call from any vessel (the
+  (another source's than the current one counts for an hour); for an hour after a distress call from any vessel (the
   parsers put a DSC one on the caller, under the nature of its distress, with a
   message but no state, and never clear it); and for 10 minutes after a
   distress beacon was heard in the view (`vessels` or `sar`). A ship with a

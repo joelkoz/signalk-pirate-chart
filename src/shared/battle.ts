@@ -61,7 +61,7 @@ export interface Shot {
   at: number
   flightMs: number
   hit: boolean
-  /** Where a miss lands, CSS px on screen from the target. */
+  /** Where a miss lands, CSS px from the target: along the line of fire (beyond the target, never short of it) and to the side. */
   miss: Pt
 }
 
@@ -84,7 +84,8 @@ export function planBattle(rand: Rand, rangePx: number): Battle {
   let at = 0
   for (;;) {
     const hit = rand() < BATTLE.hitChance
-    const angle = rand() * 2 * Math.PI
+    // Never short: at close range that could be behind the guns.
+    const angle = (rand() - 0.5) * Math.PI
     const off = BATTLE.missMinPx + rand() * (BATTLE.missMaxPx - BATTLE.missMinPx)
     shots.push({ by, at, flightMs, hit, miss: [Math.cos(angle) * off, Math.sin(angle) * off] })
     if (hit) return { shots, durationMs: at + flightMs + BATTLE.burnMs }
@@ -99,25 +100,27 @@ export function planBattle(rand: Rand, rangePx: number): Battle {
  * it and within range. Your own boat's battles are picked with
  * `BATTLE.selfChance`, or a busy harbour would hardly ever have one, and
  * likewise ships under way with `BATTLE.underWayChance`, or it would all
- * happen among the boats in a harbour. Null
- * when no two ships will do.
+ * happen among the boats in a harbour. Null when no two ships will do.
  */
 export function pickPair<T extends { self: boolean; moving: boolean; at: Pt }>(rand: Rand, ships: readonly T[], screen: { w: number; h: number }): [T, T] | null {
   const m = BATTLE.marginPx
   const on = ships.filter(({ at: [x, y] }) => x >= m && x <= screen.w - m && y >= m && y <= screen.h - m)
-  const own: [T, T][] = []
-  const others: [T, T][] = []
+  const pairs: [T, T][] = []
   for (let i = 0; i < on.length; i++)
     for (let j = i + 1; j < on.length; j++) {
       const d = Math.hypot(on[i].at[0] - on[j].at[0], on[i].at[1] - on[j].at[1])
-      if (d < BATTLE.minRangePx || d > BATTLE.maxRangePx) continue
-      ;(on[i].self || on[j].self ? own : others).push([on[i], on[j]])
+      if (d >= BATTLE.minRangePx && d <= BATTLE.maxRangePx) pairs.push([on[i], on[j]])
     }
-  const group = own.length && (!others.length || rand() < BATTLE.selfChance) ? own : others
+  /** The pairs that pass, with chance `p` (always when all do); else those of `rest`. */
+  const prefer = (from: [T, T][], pass: (p: [T, T]) => boolean, p: number, rest = from): [T, T][] => {
+    const some = from.filter(pass)
+    return some.length && (some.length === from.length || rand() < p) ? some : rest
+  }
   // Your own boat counts as under way: only its opponent matters.
-  const underWay = group.filter((p) => p.every((s) => s.moving || s.self))
-  const from = underWay.length && rand() < BATTLE.underWayChance ? underWay : group
-  return from.length ? from[Math.min(from.length - 1, Math.floor(rand() * from.length))] : null
+  const from = prefer(pairs, (p) => p.every((s) => s.moving || s.self), BATTLE.underWayChance)
+  const isOwn = (p: [T, T]): boolean => p.some((s) => s.self)
+  const pool = prefer(from, isOwn, BATTLE.selfChance, from.filter((p) => !isOwn(p)))
+  return pool.length ? pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))] : null
 }
 
 /** Lon/lat → CSS px on screen: the inverse of `screenToImage` (sea-monster.ts) after `cssToLonLat`. */

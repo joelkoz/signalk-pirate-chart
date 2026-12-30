@@ -184,7 +184,10 @@ function burning(ctx: Ctx, t: number, duration: number): void {
 function drawShot(ctx: Ctx, battle: Battle, shot: Shot, ships: [Pt, Pt], self: [boolean, boolean], t: number, last: boolean): void {
   const from = ships[shot.by]
   const target = ships[shot.by === 0 ? 1 : 0]
-  const aim: Pt = shot.hit ? target : [target[0] + shot.miss[0], target[1] + shot.miss[1]]
+  const range = Math.hypot(target[0] - from[0], target[1] - from[1]) || 1
+  const ux = (target[0] - from[0]) / range, uy = (target[1] - from[1]) / range
+  const [along, side] = shot.miss
+  const aim: Pt = shot.hit ? target : [target[0] + ux * along - uy * side, target[1] + uy * along + ux * side]
   const d = Math.hypot(aim[0] - from[0], aim[1] - from[1]) || 1
   const dir: Pt = [(aim[0] - from[0]) / d, (aim[1] - from[1]) / d]
   const at = ([x, y]: Pt, draw: () => void): void => {

@@ -33,6 +33,7 @@ test('ships fire in turn: a miss is answered, a hit ends it, and both give up in
         assert.ok(s.at >= shots[i - 1].at + shots[i - 1].flightMs, 'after the ball has landed')
       }
       const off = Math.hypot(...s.miss)
+      assert.ok(s.miss[0] >= -1e-9, 'a miss never falls short, behind the guns at close range')
       assert.ok(off >= BATTLE.missMinPx - 1e-9 && off <= BATTLE.missMaxPx + 1e-9, 'a miss lands clear of the symbol')
     })
     const end = shots[shots.length - 1]
@@ -73,6 +74,14 @@ test('ships under way are picked over a harbour full of boats, but not always', 
   for (let i = 0; i < 1000; i++) if (pickPair(rand, [...harbour, ship(150, 600), ship(350, 600)], screen)!.every((s) => s.moving)) atSea++
   assert.ok(atSea > 750 && atSea < 870, `${atSea} of 1000`)
   assert.ok(pickPair(rand, harbour, screen), 'boats lying still fight too')
+})
+
+test('ships under way are preferred over your own boat and one lying still', () => {
+  const rand = seeded(9)
+  const ships = [ship(100, 100, true), ship(200, 100, false, false), ship(800, 600), ship(900, 600)]
+  let atSea = 0
+  for (let i = 0; i < 1000; i++) if (pickPair(rand, ships, screen)!.every((s) => s.moving && !s.self)) atSea++
+  assert.ok(atSea > 800, `${atSea} of 1000`)
 })
 
 test('a place on screen comes back from lon/lat, at any rotation and across the antimeridian', () => {
@@ -164,10 +173,10 @@ test('your own boat takes part at rest, but not aground or as a rescue vessel', 
 
 test('an active alarm on your own boat stops all battles', () => {
   const at = (state: string): unknown => ({ navigation: { anchor: { value: { state, message: 'x' } } } })
-  assert.equal(hasAlarm(at('alarm')), true)
-  assert.equal(hasAlarm(at('emergency')), true)
-  assert.equal(hasAlarm(at('alert')), false)
-  assert.equal(hasAlarm(undefined), false)
+  assert.equal(hasAlarm(at('alarm'), NOW), true)
+  assert.equal(hasAlarm(at('emergency'), NOW), true)
+  assert.equal(hasAlarm(at('alert'), NOW), false)
+  assert.equal(hasAlarm(undefined, NOW), false)
   const vessels = { [SELF]: vessel({ notifications: at('alarm') }), [mmsi(367000001)]: vessel() }
   assert.deepEqual(shipsIn(vessels, SELF, BOX, NOW), { quiet: true, ships: [] })
 })
@@ -202,8 +211,14 @@ test('a distress beacon in the view stops all battles, under vessels or sar', ()
   assert.equal(shipsIn(ship, SELF, BOX, NOW, { [mmsi(111232500)]: vessel() }).quiet, false, 'a rescue aircraft is no beacon')
 })
 
-test('an alarm of one source is not hidden by another', () => {
-  assert.equal(hasAlarm({ depth: { value: { state: 'normal' }, values: { a: { value: { state: 'alarm' } }, b: { value: { state: 'normal' } } } } }), true)
+test('a recent alarm of one source is not hidden by another, but an old one cleared elsewhere is', () => {
+  const two = (ageMs: number): unknown => ({
+    depth: { value: { state: 'normal' }, timestamp: iso(0), values: { a: { value: { state: 'alarm' }, timestamp: iso(ageMs) }, b: { value: { state: 'normal' }, timestamp: iso(0) } } }
+  })
+  assert.equal(hasAlarm(two(60_000), NOW), true)
+  assert.equal(hasAlarm(two(2 * 60 * 60_000), NOW), false)
+  // The current value counts however old it is.
+  assert.equal(hasAlarm({ depth: { value: { state: 'alarm' }, timestamp: iso(5 * 60 * 60_000) } }, NOW), true)
 })
 
 test('the limit never drops your own boat or the ships already fighting', () => {
