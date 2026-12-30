@@ -262,6 +262,8 @@ async function play(client: ExtensionClient, slot: Slot, scene: Scene): Promise<
     // (paced the same way, so a short glide is waited out) until the host takes
     // it, or the last frame would stay up until the next request.
     needsClear = true
+    // The loop above has waited already: only the retries wait.
+    wait = 0
     for (let tries = 0; tries < MONSTER.clearTries && shown && needsClear; tries++) {
       await pause(wait)
       wait = pacer.next(await clear(client), performance.now())

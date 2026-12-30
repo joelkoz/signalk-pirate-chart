@@ -38,11 +38,11 @@ function shipOf(id: string, v: unknown, self: boolean, now: number): Ship | unde
   if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) return undefined
   const age = now - Date.parse(String(pos.timestamp))
   if (!(age <= MAX_AGE_MS)) return undefined
+  const mmsi = isTree(v) && v.mmsi !== undefined ? String(v.mmsi) : (/mmsi:(\d+)/.exec(id)?.[1] ?? '')
+  if (MMSI_OUT.test(mmsi)) return undefined
+  const type = at(v, 'design.aisShipType')?.value
+  if (isTree(type) && TYPES_OUT.has(Number(type.id))) return undefined
   if (!self) {
-    const mmsi = isTree(v) && v.mmsi !== undefined ? String(v.mmsi) : (/mmsi:(\d+)/.exec(id)?.[1] ?? '')
-    if (MMSI_OUT.test(mmsi)) return undefined
-    const type = at(v, 'design.aisShipType')?.value
-    if (isTree(type) && TYPES_OUT.has(Number(type.id))) return undefined
     const sog = at(v, 'navigation.speedOverGround')?.value
     if (typeof sog !== 'number' || sog < MIN_SPEED) return undefined
   }

@@ -137,10 +137,11 @@ test('nobody in trouble, or helping someone who is, takes part', () => {
   )
 })
 
-test('your own boat takes part at rest, but not aground', () => {
+test('your own boat takes part at rest, but not aground or as a rescue vessel', () => {
   const own = (state: string): unknown => shipsIn({ [SELF]: vessel({ sog: 0, state }) }, SELF, BOX, NOW).ships
   assert.deepEqual(own('anchored'), [{ id: SELF, pos: [-81, 24.5], self: true }])
   assert.deepEqual(own('aground'), [])
+  assert.deepEqual(shipsIn({ [SELF]: vessel({ type: 51 }) }, SELF, BOX, NOW).ships, [])
 })
 
 test('an active alarm on your own boat stops all battles', () => {
