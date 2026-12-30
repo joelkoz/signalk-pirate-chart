@@ -1,0 +1,211 @@
+// The stage the sea monster and the ship battles share, with a fake host and
+// fake acts, and a real battle's reading of the ships.
+import assert from 'node:assert/strict'
+import { afterEach, test } from 'node:test'
+import type { ExtensionClient, OverlayRequestEvent, OverlayStateEvent } from 'signalk-plotterext-bus/extension'
+import type { PluginSettings } from '../src/shared/settings'
+import { battleAct } from '../web/src/battle'
+import type { OverlayRuntime, RuntimeContext } from '../web/src/overlay-switch'
+import { stageOf, type Act, type ActDef, type Scene, type Stage } from '../web/src/stage'
+
+console.warn = () => {}
+console.debug = () => {}
+
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+async function until(f: () => boolean, what: string, ms = 3_000): Promise<void> {
+  for (let i = 0; i < ms / 10; i++) {
+    if (f()) return
+    await wait(10)
+  }
+  assert.fail(`never: ${what}`)
+}
+
+/** What was drawn since the last transfer: the scenes' names. */
+let drawn: string[] = []
+class FakeCanvas {
+  constructor(public width: number, public height: number) {}
+  getContext(): unknown {
+    return { setTransform() {}, clearRect() {}, save() {}, restore() {} }
+  }
+  transferToImageBitmap(): unknown {
+    const image = { scenes: drawn, close() {} }
+    drawn = []
+    return image
+  }
+}
+;(globalThis as Record<string, unknown>).OffscreenCanvas = FakeCanvas
+
+const REQ = {
+  overlayId: 'sea-monster', requestId: 'r', extent: [0, 0, 1000, 700], bounds: [0, 0, 0.009, 0.0063],
+  width: 1000, height: 700, pixelRatio: 1, resolution: 1, zoom: 14, rotation: 0, liveInterval: 66
+} as unknown as OverlayRequestEvent
+const set = (seaMonster: boolean, shipBattles: boolean): PluginSettings => ({ seaMonster, shipBattles }) as PluginSettings
+const state = (visible: boolean): OverlayStateEvent => ({ overlayId: 'sea-monster', visible, opacity: 1, suspended: false }) as OverlayStateEvent
+
+function fakeAct(name: string, lengthMs: number, planMs = 0): { act: Act; log: string[] } {
+  const log: string[] = []
+  const scene = (): Scene => {
+    let begun = 0
+    return {
+      start: (now) => {
+        begun = now
+        log.push('start')
+      },
+      draw: () => void drawn.push(name),
+      over: (now) => now - begun >= lengthMs,
+      stop: () => void log.push('stop')
+    }
+  }
+  return {
+    log,
+    act: {
+      delayMs: () => 10,
+      plan: async () => {
+        log.push('plan')
+        await wait(planMs)
+        return scene()
+      }
+    }
+  }
+}
+
+let running: { rt: OverlayRuntime; off: () => void } | undefined
+async function open(acts: ActDef[]): Promise<{ rt: OverlayRuntime; frames: string[][] }> {
+  const frames: string[][] = []
+  let wanted = true
+  const client = {
+    overlays: {
+      frame: async ({ image }: { image: { scenes: string[] } }) => {
+        frames.push(image.scenes)
+        return { accepted: true }
+      }
+    }
+  } as unknown as ExtensionClient
+  const rt = stageOf(acts)(client, { wanted: () => wanted, followsView: true, pirate: async () => ({ charts: [], sets: [], on: true }) } as RuntimeContext)
+  running = { rt, off: () => void (wanted = false) }
+  await rt.changed(true)
+  rt.onRequest(REQ)
+  return { rt, frames }
+}
+afterEach(async () => {
+  running?.off()
+  await running?.rt.changed(false)
+  running = undefined
+  // Let a scene cut short send its empty frame: until then the stage is busy.
+  await wait(250)
+})
+
+const def = (setting: ActDef['setting'], act: Act): ActDef => ({ label: setting, setting, load: async () => act })
+
+test('acts play one at a time, and each ends on an empty frame', async () => {
+  const a = fakeAct('monster', 250), b = fakeAct('battle', 250)
+  const { rt, frames } = await open([def('seaMonster', a.act), def('shipBattles', b.act)])
+  rt.onSettings!(set(true, true))
+  await until(() => a.log.includes('stop') || b.log.includes('stop'), 'a scene ends')
+  await until(() => frames.length > 1 && frames[frames.length - 1].length === 0, 'an empty frame')
+  assert.ok(frames.every((f) => f.length <= 1), 'never two scenes in one frame')
+  assert.ok(frames.some((f) => f.length === 1))
+})
+
+test('only the act whose setting is on is loaded', async () => {
+  let loads = 0
+  const b = fakeAct('battle', 100)
+  const { rt } = await open([{ label: 'm', setting: 'seaMonster', load: async () => (loads++, fakeAct('monster', 1).act) }, def('shipBattles', b.act)])
+  rt.onSettings!(set(false, true))
+  await until(() => b.log.includes('start'), 'the battle plays')
+  assert.equal(loads, 0)
+})
+
+test('switching an act off cuts its scene short, clears it, and it stays off', async () => {
+  const b = fakeAct('battle', 60_000)
+  const { rt, frames } = await open([def('shipBattles', b.act)])
+  rt.onSettings!(set(false, true))
+  await until(() => frames.some((f) => f.length === 1), 'a frame of the battle')
+  rt.onSettings!(set(true, false))
+  assert.ok(b.log.includes('stop'))
+  await until(() => frames[frames.length - 1].length === 0, 'an empty frame')
+  const n = b.log.length
+  await wait(200)
+  assert.equal(b.log.length, n)
+})
+
+test('a scene planned before its act was switched off never plays', async () => {
+  const b = fakeAct('battle', 100, 100)
+  const { rt } = await open([def('shipBattles', b.act)])
+  rt.onSettings!(set(false, true))
+  await until(() => b.log.includes('plan'), 'it plans')
+  rt.onSettings!(set(true, false))
+  await wait(250)
+  assert.deepEqual(b.log, ['plan'])
+})
+
+test('hidden by the host it stops and sends nothing; shown again it plays again', async () => {
+  const b = fakeAct('battle', 60_000)
+  const { rt, frames } = await open([def('shipBattles', b.act)])
+  rt.onSettings!(set(false, true))
+  await until(() => frames.some((f) => f.length === 1), 'a frame of the battle')
+  rt.onState(state(false))
+  assert.ok(b.log.includes('stop'))
+  await wait(100)
+  const n = frames.length
+  await wait(200)
+  assert.equal(frames.length, n)
+  rt.onState(state(true))
+  rt.onRequest(REQ)
+  await until(() => b.log.filter((l) => l === 'start').length === 2, 'a second battle')
+})
+
+test('an act that fails to load is tried again at the next check', async () => {
+  const b = fakeAct('battle', 50)
+  let fail = true
+  const { rt } = await open([{ label: 'b', setting: 'shipBattles', load: async () => {
+    if (fail) throw new Error('offline')
+    return b.act
+  } }])
+  rt.onSettings!(set(false, true))
+  await wait(20)
+  fail = false
+  rt.onSettings!(set(false, true))
+  await until(() => b.log.includes('start'), 'it plays')
+})
+
+test('a battle ends on an alarm, on a failed read, and when a ship is gone; it asks for its two ships by id', async () => {
+  const ships = [{ id: 'a', pos: [0.003, 0.003], self: false }, { id: 'b', pos: [0.005, 0.003], self: false }]
+  const stage: Stage = {
+    request: () => REQ,
+    viewOf: () => ({ center: [500, 350], rotation: 0 }),
+    screen: () => ({ w: 1000, h: 700 }),
+    shownChart: async () => ({ bounds: [-1, -1, 1, 1] }) as never
+  }
+  const realFetch = globalThis.fetch
+  const urls: string[] = []
+  let answer: () => unknown = () => ({ quiet: false, ships })
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    urls.push(url)
+    assert.ok(init.signal, 'the read has a time limit')
+    return { ok: true, status: 200, json: async () => answer() }
+  }) as never
+  try {
+    const endings: (() => unknown)[] = [
+      () => ({ quiet: true, ships: [] }),
+      () => ({ quiet: false, ships: ships.slice(1) }),
+      () => {
+        throw new Error('offline')
+      }
+    ]
+    const scenes: Scene[] = []
+    for (let i = 0; i < endings.length; i++) scenes.push((await battleAct.plan(stage))!)
+    for (const [i, scene] of scenes.entries()) {
+      answer = endings[i]
+      scene.start(0)
+      assert.equal(scene.over(1), false)
+      await until(() => scene.over(1), `ending ${i}`, 5_000)
+      scene.stop!()
+    }
+    assert.ok(urls[urls.length - 1].endsWith(`&ids=${encodeURIComponent('a,b')}`))
+    answer = () => ({ quiet: true, ships })
+    assert.equal(await battleAct.plan(stage), undefined, 'none starts during an alarm')
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

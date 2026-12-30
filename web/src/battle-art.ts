@@ -12,7 +12,7 @@ import type { Ctx } from './stage'
 
 /** From a ship's middle to its guns. */
 const GUNS_PX = 24
-/** Your own boat's symbol is larger than an AIS target's, so its fire is too. */
+/** Your own boat's symbol is larger than an AIS target's, so its fire is too, and its guns further out. */
 const SELF_SCALE = 1.45
 const TAU = 2 * Math.PI
 
@@ -39,8 +39,8 @@ function puff(ctx: Ctx, x: number, y: number, r: number, body: string, edge: str
 }
 
 /** The gun fires towards `dir` (unit vector on screen), `t` ms ago; origin at the ship. */
-function muzzle(ctx: Ctx, [dx, dy]: Pt, t: number): void {
-  const x = dx * GUNS_PX, y = dy * GUNS_PX
+function muzzle(ctx: Ctx, [dx, dy]: Pt, guns: number, t: number): void {
+  const x = dx * guns, y = dy * guns
   const s = t / 1_500
   if (s < 1) {
     for (let i = 0; i < 9; i++) {
@@ -193,10 +193,11 @@ function drawShot(ctx: Ctx, battle: Battle, shot: Shot, ships: [Pt, Pt], self: [
     draw()
     ctx.restore()
   }
-  at(from, () => muzzle(ctx, dir, t))
+  const guns = GUNS_PX * (self[shot.by] ? SELF_SCALE : 1)
+  at(from, () => muzzle(ctx, dir, guns, t))
   const landed = t - shot.flightMs
   if (landed < 0) {
-    ball(ctx, [from[0] + dir[0] * GUNS_PX, from[1] + dir[1] * GUNS_PX], aim, t / shot.flightMs)
+    ball(ctx, [from[0] + dir[0] * guns, from[1] + dir[1] * guns], aim, t / shot.flightMs)
   } else if (!shot.hit) {
     at(aim, () => splash(ctx, landed))
   } else if (last) {

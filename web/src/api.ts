@@ -11,9 +11,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
   const res = await fetch(BASE + path, {
     method,
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined
@@ -73,5 +74,9 @@ export async function loginStatus(): Promise<LoginStatus | undefined> {
 export const checkWater = (id: string, z: number, r: number, pts: string) =>
   call<{ open: boolean[] }>('GET', `/chartsets/${encodeURIComponent(id)}/water?z=${z}&r=${r}&pts=${encodeURIComponent(pts)}`)
 
-/** The ships that may take part in a battle inside `[west, south, east, north]`. */
-export const listShips = (box: readonly number[]) => call<ShipsAnswer>('GET', `/ships?box=${box.map((v) => v.toFixed(6)).join(',')}`)
+/** How long to wait for the ships, ms: a stalled connection must not leave a battle unwatched. */
+const SHIPS_TIMEOUT_MS = 5_000
+
+/** The ships that may take part in a battle inside `[west, south, east, north]`; `ids`, two that are fighting, always count. */
+export const listShips = (box: readonly number[], ids: readonly string[] = []) =>
+  call<ShipsAnswer>('GET', `/ships?box=${box.map((v) => v.toFixed(6)).join(',')}${ids.length ? `&ids=${encodeURIComponent(ids.join(','))}` : ''}`, undefined, SHIPS_TIMEOUT_MS)

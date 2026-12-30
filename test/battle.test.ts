@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BATTLE, battleDelayMs, boxContains, lonLatToScreen, parseBox, pickPair, planBattle, type Box } from '../src/shared/battle'
 import { cssToLonLat, lonLatToMerc, screenToImage, type Pt } from '../src/shared/sea-monster'
-import { hasAlarm, MAX_AGE_MS, MAX_SHIPS, shipsIn } from '../src/ships'
+import { BEACON_MS, DISTRESS_MS, hasAlarm, MAX_AGE_MS, MAX_SHIPS, shipsIn } from '../src/ships'
 
 /** A repeatable random source. */
 function seeded(seed: number): () => number {
@@ -159,4 +159,39 @@ test('a crowd is cut to the ships nearest the middle', () => {
   const { ships } = shipsIn(crowd, SELF, BOX, NOW)
   assert.equal(ships.length, MAX_SHIPS)
   assert.ok(ships.every((s) => Math.abs(s.pos[0] + 81) < 0.65))
+})
+
+const iso = (ageMs: number): string => new Date(NOW - ageMs).toISOString()
+
+test('a DSC distress call, which has no state, stops all battles for an hour; the caller stays out after that', () => {
+  const caller = (ageMs: number): Record<string, unknown> => ({
+    [mmsi(367000001)]: vessel({ notifications: { sinking: { value: { message: 'DSC Distress Received! Nature of distress: sinking' }, timestamp: iso(ageMs) } } }),
+    [mmsi(367000002)]: vessel()
+  })
+  assert.deepEqual(shipsIn(caller(60_000), SELF, BOX, NOW), { quiet: true, ships: [] })
+  assert.deepEqual(ids(caller(DISTRESS_MS + 1)), [mmsi(367000002)])
+  // Cleared by hand.
+  assert.deepEqual(ids({ [mmsi(367000001)]: vessel({ notifications: { mob: { value: { state: 'normal' }, timestamp: iso(0) } } }) }), [mmsi(367000001)])
+})
+
+test('a distress beacon in the view stops all battles, under vessels or sar', () => {
+  const beacon = { [mmsi(972123456)]: vessel() }
+  const ship = { [mmsi(367000001)]: vessel() }
+  assert.equal(shipsIn({ ...ship, ...beacon }, SELF, BOX, NOW).quiet, true)
+  assert.equal(shipsIn(ship, SELF, BOX, NOW, beacon).quiet, true)
+  assert.equal(shipsIn(ship, SELF, BOX, NOW, { [mmsi(972123456)]: vessel({ lon: -60 }) }).quiet, false, 'far away')
+  assert.equal(shipsIn(ship, SELF, BOX, NOW, { [mmsi(972123456)]: vessel({ age: BEACON_MS + 1 }) }).quiet, false, 'long silent')
+  assert.equal(shipsIn(ship, SELF, BOX, NOW, { [mmsi(111232500)]: vessel() }).quiet, false, 'a rescue aircraft is no beacon')
+})
+
+test('an alarm of one source is not hidden by another', () => {
+  assert.equal(hasAlarm({ depth: { value: { state: 'normal' }, values: { a: { value: { state: 'alarm' } }, b: { value: { state: 'normal' } } } } }), true)
+})
+
+test('the limit never drops your own boat or the ships already fighting', () => {
+  const crowd = Object.fromEntries(Array.from({ length: MAX_SHIPS + 40 }, (_, i) => [mmsi(367000000 + i), vessel()]))
+  const far = mmsi(367999999)
+  const { ships } = shipsIn({ ...crowd, [far]: vessel({ lon: -80.01 }), [SELF]: vessel({ lon: -81.99 }) }, SELF, BOX, NOW, undefined, [far])
+  assert.equal(ships.length, MAX_SHIPS)
+  assert.ok(ships.some((x) => x.self) && ships.some((x) => x.id === far))
 })

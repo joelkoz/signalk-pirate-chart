@@ -337,7 +337,9 @@ module.exports = (app: ServerAPI): Plugin => {
         if (!box) return void res.status(400).json({ error: 'box must be west,south,east,north' })
         // Switched off, no client has any business with it.
         if (!settings.shipBattles) return void res.json({ quiet: true, ships: [] })
-        res.json(shipsIn(app.getPath('vessels'), app.selfId, box, Date.now()))
+        // ids: the two ships of a battle that is on, kept whatever the crowd.
+        const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').slice(0, 2) : []
+        res.json(shipsIn(app.getPath('vessels'), app.selfId, box, Date.now(), app.getPath('sar'), ids))
       })
 
       router.post('/api/chartsets', (req: Request, res: Response) => {

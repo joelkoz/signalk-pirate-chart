@@ -18,6 +18,7 @@ import { connectExtension, type MapViewEvent, type OverlayRequestEvent, type Ove
 import type { PluginSettings } from '../../src/shared/settings'
 import { getSettings } from './api'
 import { overlaySwitch, pirateChartReader, type RuntimeFactory } from './overlay-switch'
+import type { ActDef } from './stage'
 
 /** How often to check again while Pirate Mode is on, and while it is off, ms. */
 export const RECHECK_MS = { on: 10_000, off: 60_000 } as const
@@ -30,10 +31,15 @@ interface Feature {
   load: () => Promise<RuntimeFactory>
 }
 
+const ACTS: ActDef[] = [
+  { label: 'sea-monster', setting: 'seaMonster', load: async () => (await import('./sea-monster')).monsterAct },
+  { label: 'battle', setting: 'shipBattles', load: async () => (await import('./battle')).battleAct }
+]
+
 const FEATURES: Feature[] = [
   { overlayId: 'pirate-compass', label: 'compass', wanted: (s) => s.pirateCompass, load: async () => (await import('./compass')).createCompass },
   // The sea monster and the ship battles share one overlay: the host animates only one.
-  { overlayId: 'sea-monster', label: 'pirate stage', wanted: (s) => s.seaMonster || s.shipBattles, load: async () => (await import('./stage')).createStage }
+  { overlayId: 'sea-monster', label: 'pirate stage', wanted: (s) => s.seaMonster || s.shipBattles, load: async () => (await import('./stage')).stageOf(ACTS) }
 ]
 
 async function main(): Promise<void> {

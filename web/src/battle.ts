@@ -21,7 +21,7 @@ function sceneOf(stage: Stage, pair: [Ship, Ship], battle: Battle): Scene {
       const req = stage.request()
       try {
         if (req) {
-          const { quiet, ships } = await listShips(req.bounds)
+          const { quiet, ships } = await listShips(req.bounds, ids)
           const now = ids.map((id) => ships.find((s) => s.id === id)?.pos)
           // An alarm, or a ship gone (out of view, or no longer fit to fight): stop at once.
           if (quiet || !now[0] || !now[1]) ended = true

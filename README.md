@@ -85,10 +85,12 @@ at each other: AIS targets, or your own boat. A miss gets a shot back; a hit
 burns and smokes for a while.
 
 It's make-believe on real ships, so ships that are aground, not under command,
-or on a rescue never take part, nor do distress beacons, and battles stop while
-a Signal K alarm is active. It needs the same Freeboard-SK as the sea monster.
-To turn battles off for everyone, switch off **Ship battles** on the web app's
-**Configuration** page.
+or on a rescue never take part, nor do distress beacons. Battles stop while a
+Signal K alarm is active, and for a while after a distress call or beacon has
+been heard. They need the same Freeboard-SK as the sea monster. To turn battles
+off for everyone, switch off **Ship battles** on the web app's **Configuration**
+page. Battles and sea monsters share one layer in Freeboard-SK's layer list, so
+hiding it there hides both.
 
 ## Fantasy symbols (optional)
 

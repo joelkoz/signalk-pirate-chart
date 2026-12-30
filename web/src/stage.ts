@@ -21,7 +21,7 @@ import { chartSetOf } from '../../src/shared/pirate-mode'
 import { LivePacer, MONSTER, boundsOverlap, lonLatToMerc, type ImageBox, type Pt, type Sent, type ViewAt, type Wait } from '../../src/shared/sea-monster'
 import type { PluginSettings } from '../../src/shared/settings'
 import type { ChartSet } from '../../src/shared/types'
-import type { OverlayRuntime, RuntimeContext } from './overlay-switch'
+import type { OverlayRuntime, RuntimeContext, RuntimeFactory } from './overlay-switch'
 
 /** The overlay's id: older than the battles, and kept, as hosts save the user's choices under it. */
 const OVERLAY = 'sea-monster'
@@ -62,10 +62,14 @@ export interface Act {
 
 type ActSetting = keyof Pick<PluginSettings, 'seaMonster' | 'shipBattles'>
 
-interface Slot {
+/** An act and the setting that switches it, loaded the first time it is wanted. */
+export interface ActDef {
   label: string
   setting: ActSetting
   load: () => Promise<Act>
+}
+
+interface Slot extends ActDef {
   act?: Act
   on: boolean
   timer?: ReturnType<typeof setTimeout>
@@ -73,10 +77,8 @@ interface Slot {
   generation: number
 }
 
-const SLOTS: Slot[] = [
-  { label: 'sea-monster', setting: 'seaMonster', load: async () => (await import('./sea-monster')).monsterAct, on: false, generation: 0 },
-  { label: 'battle', setting: 'shipBattles', load: async () => (await import('./battle')).battleAct, on: false, generation: 0 }
-]
+/** The acts of this page's stage. */
+let slots: Slot[] = []
 
 let request: OverlayRequestEvent | undefined
 /** The view's centre now (EPSG:3857), when it moved since `request`. */
@@ -331,20 +333,22 @@ async function switchOn(client: ExtensionClient, slot: Slot): Promise<void> {
   if (gen === slot.generation) schedule(client, slot, slot.act)
 }
 
-export function createStage(client: ExtensionClient, rt: RuntimeContext): OverlayRuntime {
+/** The stage's runtime for `acts`. One per page: its state is the module's. */
+export const stageOf = (acts: readonly ActDef[]): RuntimeFactory => (client: ExtensionClient, rt: RuntimeContext): OverlayRuntime => {
   context = rt
+  slots = acts.map((a) => ({ ...a, on: false, generation: 0 }))
   return {
     changed: async (wanted) => {
       // The acts are switched on by onSettings, which follows.
       if (wanted) return
       // Stop: no timers, no scene, and the water left empty should the host
       // not hide the overlay.
-      for (const slot of SLOTS) switchOff(slot)
+      for (const slot of slots) switchOff(slot)
       await send(client)
     },
     onSettings: (s) => {
       if (!context?.wanted()) return
-      for (const slot of SLOTS) {
+      for (const slot of slots) {
         if (s[slot.setting] === slot.on) continue
         if (slot.on) switchOff(slot)
         else void switchOn(client, slot)

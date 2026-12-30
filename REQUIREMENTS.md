@@ -355,7 +355,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
 | GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
-| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north` → `{ quiet, ships: [{ id, pos: [lon, lat], self }] }`; 400 for a bad box |
+| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north`, optional `ids=a,b` → `{ quiet, ships: [{ id, pos: [lon, lat], self }] }`; 400 for a bad box |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -376,7 +376,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
-| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
+| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); its overlay is hidden only while `shipBattles` is off too (§12.9); the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
 | `shipBattles` | `true` | let two ships on a shown pirate chart fight now and then while Pirate Mode is on (§12.9); re-read every 10 s like `seaMonster` |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
@@ -944,7 +944,8 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
 - **While on.** A shown overlay holds a host slot for as long as it is
   shown: each takes one of the host's four active-overlay slots, and the
   sea monster is also the host's one animated overlay, for all of a Pirate
-  Mode session with its setting on (§12.7), not only while it surfaces.
+  Mode session with its setting, or the ship battles' (§12.9), on (§12.7),
+  not only while something plays.
 - **What remains.** The hidden page itself loads in every client of a host
   that runs background iframes; the manifest cannot make that conditional.
   With Pirate Mode off that page makes one host-local call a minute; with
@@ -975,11 +976,17 @@ ships, hence the rules below on who takes part and when it stops.
   minutes old, making at least 0.3 m/s; your own boat also at rest. Never:
   AIS-SART, MOB and EPIRB beacons, search and rescue aircraft and vessels,
   medical transports, and any ship aground, not under command, anchored or
-  moored. At most 60 ships, nearest the middle of the box.
-- **It stops for real trouble.** While any own-boat notification is in state
-  `alarm` or `emergency` the route answers `quiet` and no battle starts. A
-  running battle reads the ships again every 3 s, to follow them, and ends at
-  once on `quiet`, when either ship is gone, or when the read fails.
+  moored. At most 60 ships, nearest the middle of the box, but always the own
+  boat and (`ids`) the two of a battle that is on.
+- **It stops for real trouble.** The route answers `quiet`, and no battle
+  starts, while any own-boat notification is in state `alarm` or `emergency`
+  from any source; for an hour after a distress call from any vessel (the
+  parsers put a DSC one on the caller, under the nature of its distress, with a
+  message but no state, and never clear it); and for 10 minutes after a
+  distress beacon was heard in the view (`vessels` or `sar`). A ship with a
+  distress or an alarm of its own stays out whatever its age. A running
+  battle reads the ships again every 3 s, to follow them, and ends at once on
+  `quiet`, when either ship is gone, or when the read fails or takes over 5 s.
 - **One stage.** The host animates one overlay at a time, so battles share the
   sea monster's (`web/src/stage.ts`; its id stays `sea-monster`, as hosts save
   the user's choices under it). Monster and battle are **acts**: each has its
@@ -997,7 +1004,11 @@ ships, hence the rules below on who takes part and when it stops.
 Tests: the setting's default and update; the wait; turns, hits and draws over
 500 battles; pairs on screen and in range; the own boat's share; screen ↔
 lon/lat at any rotation and across the antimeridian; box parsing; who takes
-part, who never does, alarms, and the cap.
+part, who never does, alarms from any source, DSC distress, beacons, and the
+cap. The stage with fake acts and a fake host: one act at a time, a scene cut
+short by its setting, by the host hiding the layer and while still planning, the
+empty frame at the end, a failed load tried again; and a battle that ends on
+`quiet` or a failed read.
 
 ## 13. Non-goals (v1)
 
