@@ -377,7 +377,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
 | `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
-| `shipBattles` | `false` | let two ships on a shown pirate chart fight now and then while Pirate Mode is on (§12.9); re-read every 10 s like `seaMonster` |
+| `shipBattles` | `true` | let two ships on a shown pirate chart fight now and then while Pirate Mode is on (§12.9); re-read every 10 s like `seaMonster` |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -960,7 +960,8 @@ after a refusal.
 
 Every 40–100 s, while Pirate Mode is on and the `shipBattles` setting is on,
 two ships shown on the pirate chart fight: AIS targets, or one of them and
-your own boat. **Off by default**: it is make-believe on real ships.
+your own boat. On by default, like the sea monster. It is make-believe on real
+ships, hence the rules below on who takes part and when it stops.
 
 - **Rules** (`src/shared/battle.ts`). Both ships lie on the shown pirate
   chart, at least 50 CSS px inside the screen and 100–420 px apart. Your own

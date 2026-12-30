@@ -7,23 +7,23 @@ const OFF = { enabled: false, scale: 50, aliases: [] }
 const ON = { enabled: true, scale: 50, aliases: [] }
 
 test('saved options fall back to defaults, one entry per catalog id', () => {
-  const defaults = { useFantasySymbols: false, seaMonster: true, shipBattles: false, pirateCompass: true, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
+  const defaults = { useFantasySymbols: false, seaMonster: true, shipBattles: true, pirateCompass: true, renderWorkers: 0, symbols: { 'route-end': ON, kraken: ON } }
   assert.deepEqual(settingsFrom(undefined, IDS), defaults, 'every symbol on, the master switch off')
   assert.deepEqual(settingsFrom({ renderWorkers: -2, symbols: [] }, IDS), defaults)
   assert.deepEqual(settingsFrom({ useFantasySymbols: false, renderWorkers: 2.5, symbols: { kraken: { enabled: 'yes', scale: 101 } } }, IDS), defaults)
   assert.deepEqual(
     settingsFrom({ useFantasySymbols: true, renderWorkers: 3, symbols: { kraken: { enabled: false, scale: 80, aliases: [] }, gone: { enabled: true, scale: 50, aliases: [] } } }, IDS),
-    { useFantasySymbols: true, seaMonster: true, shipBattles: false, pirateCompass: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
+    { useFantasySymbols: true, seaMonster: true, shipBattles: true, pirateCompass: true, renderWorkers: 3, symbols: { 'route-end': ON, kraken: { enabled: false, scale: 80, aliases: [] } } },
     'a symbol the saved settings do not name yet (a new one) starts on'
   )
 })
 
 test('a partial update changes only what it names', () => {
-  const cur: PluginSettings = { useFantasySymbols: true, seaMonster: true, shipBattles: false, pirateCompass: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
+  const cur: PluginSettings = { useFantasySymbols: true, seaMonster: true, shipBattles: true, pirateCompass: true, renderWorkers: 2, symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 70, aliases: [] } } }
   assert.deepEqual(mergeSettings(cur, { symbols: { 'route-end': { enabled: true } } }), {
     useFantasySymbols: true,
     seaMonster: true,
-    shipBattles: false,
+    shipBattles: true,
     pirateCompass: true,
     renderWorkers: 2,
     symbols: { 'route-end': { enabled: true, scale: 50, aliases: [] }, kraken: { enabled: true, scale: 70, aliases: [] } }
@@ -31,7 +31,7 @@ test('a partial update changes only what it names', () => {
   assert.deepEqual(mergeSettings(cur, { symbols: { kraken: { scale: 0 } }, renderWorkers: 0, extra: 'ignored' }), {
     useFantasySymbols: true,
     seaMonster: true,
-    shipBattles: false,
+    shipBattles: true,
     pirateCompass: true,
     renderWorkers: 0,
     symbols: { 'route-end': OFF, kraken: { enabled: true, scale: 0, aliases: [] } }
@@ -126,12 +126,12 @@ test('the pirate compass is on unless saved off, and can be switched alone', () 
   assert.deepEqual({ ...on, pirateCompass: false }, off, 'nothing else changed')
 })
 
-test('ship battles are off unless saved on, and can be switched', () => {
-  assert.equal(settingsFrom({}, IDS).shipBattles, false)
-  assert.equal(settingsFrom({ shipBattles: 'yes' }, IDS).shipBattles, false)
-  const off = settingsFrom({}, IDS)
+test('ship battles are on unless saved off, and can be switched', () => {
+  assert.equal(settingsFrom({}, IDS).shipBattles, true)
+  assert.equal(settingsFrom({ shipBattles: 'no' }, IDS).shipBattles, true)
+  const off = settingsFrom({ shipBattles: false }, IDS)
+  assert.equal(off.shipBattles, false)
   const on = mergeSettings(off, { shipBattles: true }) as PluginSettings
   assert.equal(on.shipBattles, true)
-  assert.equal(settingsFrom(on, IDS).shipBattles, true)
   assert.deepEqual({ ...on, shipBattles: false }, off, 'nothing else changed')
 })

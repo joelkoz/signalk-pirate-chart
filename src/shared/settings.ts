@@ -53,7 +53,7 @@ export const SEA_MONSTER_TEXT = {
 
 export const SHIP_BATTLES_TEXT = {
   title: 'Ship battles',
-  description: 'Every minute or so two ships on a pirate chart shown in Freeboard-SK fire at each other, AIS targets or your own boat, until one is hit and burns for a while. Make-believe on real ships, so it is off until you turn it on, and it stops while a Signal K alarm is active. Takes effect without a reload.'
+  description: 'Every minute or so two ships on a pirate chart shown in Freeboard-SK fire at each other, AIS targets or your own boat, until one is hit and burns for a while. Make-believe on real ships: vessels in distress or on a rescue never take part, and it stops while a Signal K alarm is active. Takes effect without a reload.'
 } as const
 
 export const PIRATE_COMPASS_TEXT = {
@@ -116,8 +116,7 @@ export function settingsFrom(options: unknown, symbolIds: readonly string[]): Pl
     // switch) read as on, so those installs keep serving what they chose.
     useFantasySymbols: typeof o.useFantasySymbols === 'boolean' ? o.useFantasySymbols : isObject(o.symbols),
     seaMonster: typeof o.seaMonster === 'boolean' ? o.seaMonster : true,
-    // Fake fire on real ships: only for those who ask for it.
-    shipBattles: o.shipBattles === true,
+    shipBattles: typeof o.shipBattles === 'boolean' ? o.shipBattles : true,
     pirateCompass: typeof o.pirateCompass === 'boolean' ? o.pirateCompass : true,
     renderWorkers: isWorkers(o.renderWorkers) ? o.renderWorkers : 0,
     symbols

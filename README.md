@@ -80,14 +80,15 @@ Freeboard-SK that supports Plotter Extensions map overlays.
 
 ## Ship battles
 
-Switch on **Ship battles** on the web app's **Configuration** page and, every
-minute or so, two ships on your pirate chart fire at each other: AIS targets, or
-your own boat. A miss gets a shot back; a hit burns and smokes for a while.
+While Pirate Mode is on, every minute or so two ships on your pirate chart fire
+at each other: AIS targets, or your own boat. A miss gets a shot back; a hit
+burns and smokes for a while.
 
-It's off until you turn it on, because it's make-believe on real ships. Ships
-that are aground, not under command, or on a rescue never take part, nor do
-distress beacons, and battles stop while a Signal K alarm is active. It needs
-the same Freeboard-SK as the sea monster.
+It's make-believe on real ships, so ships that are aground, not under command,
+or on a rescue never take part, nor do distress beacons, and battles stop while
+a Signal K alarm is active. It needs the same Freeboard-SK as the sea monster.
+To turn battles off for everyone, switch off **Ship battles** on the web app's
+**Configuration** page.
 
 ## Fantasy symbols (optional)
 
