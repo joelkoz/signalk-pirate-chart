@@ -18,6 +18,8 @@ export interface PluginSettings {
   useFantasySymbols: boolean
   /** Let the sea monster overlay surface in Freeboard-SK. */
   seaMonster: boolean
+  /** Let ships on the chart fight now and then (sea monster overlay's layer). */
+  shipBattles: boolean
   /** Show the pirate compass rose in Freeboard-SK while Pirate Mode is on. */
   pirateCompass: boolean
   renderWorkers: number
@@ -47,6 +49,11 @@ export const USE_FANTASY_SYMBOLS_TEXT = {
 export const SEA_MONSTER_TEXT = {
   title: 'Sea monster',
   description: 'Every 30 to 90 seconds a sea serpent, a kraken, a whale or a shark surfaces in the open water of a pirate chart shown in Freeboard-SK. Takes effect without a reload.'
+} as const
+
+export const SHIP_BATTLES_TEXT = {
+  title: 'Ship battles',
+  description: 'Every minute or so two ships on a pirate chart shown in Freeboard-SK fire at each other, AIS targets or your own boat, until one is hit and burns for a while. Make-believe on real ships, so it is off until you turn it on, and it stops while a Signal K alarm is active. Takes effect without a reload.'
 } as const
 
 export const PIRATE_COMPASS_TEXT = {
@@ -109,6 +116,8 @@ export function settingsFrom(options: unknown, symbolIds: readonly string[]): Pl
     // switch) read as on, so those installs keep serving what they chose.
     useFantasySymbols: typeof o.useFantasySymbols === 'boolean' ? o.useFantasySymbols : isObject(o.symbols),
     seaMonster: typeof o.seaMonster === 'boolean' ? o.seaMonster : true,
+    // Fake fire on real ships: only for those who ask for it.
+    shipBattles: o.shipBattles === true,
     pirateCompass: typeof o.pirateCompass === 'boolean' ? o.pirateCompass : true,
     renderWorkers: isWorkers(o.renderWorkers) ? o.renderWorkers : 0,
     symbols
@@ -116,7 +125,7 @@ export function settingsFrom(options: unknown, symbolIds: readonly string[]): Pl
 }
 
 /**
- * Apply a partial update from the settings API: `{useFantasySymbols?, seaMonster?, pirateCompass?, renderWorkers?, symbols?:
+ * Apply a partial update from the settings API: `{useFantasySymbols?, seaMonster?, shipBattles?, pirateCompass?, renderWorkers?, symbols?:
  * {<id>: {enabled?, scale?, aliases?}}}`. `aliases` replaces the whole list; an alias may
  * belong to one symbol only. Unknown top-level keys are ignored; an unknown
  * symbol id, a wrong type or an out-of-range value is an error (returned as a string).
@@ -131,6 +140,10 @@ export function mergeSettings(current: PluginSettings, body: unknown): PluginSet
   if ('seaMonster' in body) {
     if (typeof body.seaMonster !== 'boolean') return 'seaMonster must be true or false'
     next.seaMonster = body.seaMonster
+  }
+  if ('shipBattles' in body) {
+    if (typeof body.shipBattles !== 'boolean') return 'shipBattles must be true or false'
+    next.shipBattles = body.shipBattles
   }
   if ('pirateCompass' in body) {
     if (typeof body.pirateCompass !== 'boolean') return 'pirateCompass must be true or false'

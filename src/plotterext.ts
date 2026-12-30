@@ -24,7 +24,7 @@ export function plotterManifest(version: string): Record<string, unknown> {
     overlays: [
       {
         id: 'sea-monster',
-        title: 'Sea monster',
+        title: 'Sea monster and ship battles',
         type: 'image',
         runtime: 'pirate-overlays',
         band: 'aboveCharts',

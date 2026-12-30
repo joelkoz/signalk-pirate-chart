@@ -11,6 +11,7 @@
 // keeps it hidden until the next change (or the next page load).
 import type { ExtensionClient, MapViewEvent, OverlayRequestEvent, OverlayStateEvent } from 'signalk-plotterext-bus/extension'
 import { isPirateModeOn, pirateCharts, type ChartEntry } from '../../src/shared/pirate-mode'
+import type { PluginSettings } from '../../src/shared/settings'
 import type { ChartSet } from '../../src/shared/types'
 import { listChartSets } from './api'
 
@@ -23,6 +24,8 @@ export interface OverlayRuntime {
   onRequest: (req: OverlayRequestEvent) => void
   onState: (st: OverlayStateEvent) => void
   onView?: (view: MapViewEvent) => void
+  /** The settings, at each check while the overlay is wanted: for one that several settings share. */
+  onSettings?: (s: PluginSettings) => void
 }
 
 /** What a runtime is given when it is created. */

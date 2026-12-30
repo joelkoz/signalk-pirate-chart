@@ -1,0 +1,71 @@
+// The ship battle act of the pirate stage (web/src/stage.ts): two ships shown
+// on a pirate chart fire at each other in turn until one is hit and burns, or
+// both give up. The whole battle is planned before the first shot (planBattle);
+// while it plays, the two ships' positions are read again every few seconds,
+// so the fire stays with the ship. The server says which ships may take part.
+import { BATTLE, battleDelayMs, boxContains, lonLatToScreen, pickPair, planBattle, type Battle, type Ship } from '../../src/shared/battle'
+import { lonLatToCss, type Pt } from '../../src/shared/sea-monster'
+import { listShips } from './api'
+import { drawBattle } from './battle-art'
+import type { Act, Scene, Stage } from './stage'
+
+function sceneOf(stage: Stage, pair: [Ship, Ship], battle: Battle): Scene {
+  const ids = pair.map((s) => s.id)
+  let pos: [Pt, Pt] = [pair[0].pos, pair[1].pos]
+  let begun = 0
+  let ended = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const follow = (): void => {
+    timer = setTimeout(async () => {
+      const req = stage.request()
+      try {
+        if (req) {
+          const { quiet, ships } = await listShips(req.bounds)
+          const now = ids.map((id) => ships.find((s) => s.id === id)?.pos)
+          // An alarm, or a ship gone (out of view, or no longer fit to fight): stop at once.
+          if (quiet || !now[0] || !now[1]) ended = true
+          else pos = [now[0], now[1]]
+        }
+      } catch (e) {
+        // Without the server's word that all is well, no battle.
+        console.debug('battle: ships not read', e)
+        ended = true
+      }
+      if (!ended) follow()
+    }, BATTLE.pollMs)
+  }
+
+  return {
+    start: (now) => {
+      begun = now
+      follow()
+    },
+    over: (now) => ended || now - begun >= battle.durationMs,
+    draw: (ctx, box, rotation, now) => drawBattle(ctx, battle, [lonLatToCss(box, pos[0]), lonLatToCss(box, pos[1])], [pair[0].self, pair[1].self], now - begun, rotation),
+    stop: () => {
+      ended = true
+      clearTimeout(timer)
+    }
+  }
+}
+
+async function plan(stage: Stage): Promise<Scene | undefined> {
+  const req = stage.request()
+  if (!req) return undefined
+  const cs = await stage.shownChart(req)
+  if (!cs) return undefined
+  const { quiet, ships } = await listShips(req.bounds)
+  // The view moved away meanwhile: skip this turn.
+  if (quiet || stage.request() !== req) return undefined
+  const view = stage.viewOf(req)
+  const screen = stage.screen(req)
+  // Only on the pirate chart: never on the charts beside it.
+  const placed = ships.filter((s) => boxContains(cs.bounds, s.pos)).map((s) => ({ ...s, at: lonLatToScreen(req, view, screen, s.pos) }))
+  const pair = pickPair(Math.random, placed, screen)
+  if (!pair) return undefined
+  const [a, b] = pair
+  return sceneOf(stage, pair, planBattle(Math.random, Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1])))
+}
+
+export const battleAct: Act = { delayMs: () => battleDelayMs(Math.random), plan }

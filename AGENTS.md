@@ -28,11 +28,14 @@ src/
   symbols/            fantasy symbols: catalog (groups, fixed UUIDs) + Symbols API provider
   plotterext.ts       Plotter Extensions manifest (the Pirate Mode widget, the sea monster and pirate compass overlays)
   water.ts            open-water checks for the sea monster, from a chart set's cached source tiles
+  ships.ts            which ships may take part in a ship battle, from the server's data model
+  shared/battle.ts    ship battle rules (turns, hits, picking a pair) and screen math
   shared/sea-monster.ts  sea monster rules and art catalog (timing, paths, phases, map math)
   shared/pirate-mode.ts  Pirate Mode rules: which host charts are ours, on/off changes
   shared/compass.ts   pirate compass geometry: screen size and rose position from an overlay request
 web/                  web app (plain TS + Leaflet, built by Vite); pirate-mode.html is the widget page,
-                      overlays.html the one background runtime of the compass and sea monster overlays
+                      overlays.html the one background runtime of the compass and of the stage (src/stage.ts)
+                      the sea monster and the ship battles share
 assets/               app icon, bundled OFL fonts, symbols/*.svg, monsters/*.webp (sea monster art),
                       compass-rose.webp + compass-pirate.webp (pirate compass art)
 test/                 node --test suites; test/fixtures holds real OpenMapTiles data

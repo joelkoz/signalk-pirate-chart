@@ -78,6 +78,17 @@ to hide it on one screen, switch it off in Freeboard-SK's layer list (it
 stays off until Pirate Mode is next switched or the page reloads). It needs a
 Freeboard-SK that supports Plotter Extensions map overlays.
 
+## Ship battles
+
+Switch on **Ship battles** on the web app's **Configuration** page and, every
+minute or so, two ships on your pirate chart fire at each other: AIS targets, or
+your own boat. A miss gets a shot back; a hit burns and smokes for a while.
+
+It's off until you turn it on, because it's make-believe on real ships. Ships
+that are aground, not under command, or on a rescue never take part, nor do
+distress beacons, and battles stop while a Signal K alarm is active. It needs
+the same Freeboard-SK as the sea monster.
+
 ## Fantasy symbols (optional)
 
 Pirate Charts can also make Freeboard-SK's markers piratey. They are off until

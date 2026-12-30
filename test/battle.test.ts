@@ -1,0 +1,161 @@
+// Ship battles: the rules, the map math, and which ships the server offers.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { BATTLE, battleDelayMs, boxContains, lonLatToScreen, parseBox, pickPair, planBattle, type Box } from '../src/shared/battle'
+import { cssToLonLat, lonLatToMerc, screenToImage, type Pt } from '../src/shared/sea-monster'
+import { hasAlarm, MAX_AGE_MS, MAX_SHIPS, shipsIn } from '../src/ships'
+
+/** A repeatable random source. */
+function seeded(seed: number): () => number {
+  let s = seed
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296
+    return s / 4294967296
+  }
+}
+
+test('the wait between battles stays within its bounds', () => {
+  assert.equal(battleDelayMs(() => 0), BATTLE.minDelayMs)
+  assert.ok(battleDelayMs(() => 0.9999) <= BATTLE.maxDelayMs)
+})
+
+test('ships fire in turn: a miss is answered, a hit ends it, and both give up in the end', () => {
+  const rand = seeded(7)
+  let hits = 0, draws = 0
+  for (let n = 0; n < 500; n++) {
+    const { shots, durationMs } = planBattle(rand, 250)
+    assert.ok(shots.length >= 1 && shots.length <= BATTLE.maxShots)
+    shots.forEach((s, i) => {
+      const last = i === shots.length - 1
+      if (!last) assert.equal(s.hit, false, 'only the last shot can hit')
+      if (i) {
+        assert.notEqual(s.by, shots[i - 1].by, 'the other ship shoots back')
+        assert.ok(s.at >= shots[i - 1].at + shots[i - 1].flightMs, 'after the ball has landed')
+      }
+      const off = Math.hypot(...s.miss)
+      assert.ok(off >= BATTLE.missMinPx - 1e-9 && off <= BATTLE.missMaxPx + 1e-9, 'a miss lands clear of the symbol')
+    })
+    const end = shots[shots.length - 1]
+    if (end.hit) hits++
+    else {
+      draws++
+      assert.equal(shots.length, BATTLE.maxShots)
+    }
+    assert.equal(durationMs, end.at + end.flightMs + (end.hit ? BATTLE.burnMs : BATTLE.settleMs))
+  }
+  assert.ok(hits > 400 && draws > 0, `${hits} hits, ${draws} draws`)
+})
+
+const screen = { w: 1000, h: 700 }
+const ship = (x: number, y: number, self = false): { self: boolean; at: Pt } => ({ self, at: [x, y] })
+
+test('a pair is on screen and within range, or there is no battle', () => {
+  assert.equal(pickPair(Math.random, [], screen), null)
+  assert.equal(pickPair(Math.random, [ship(500, 300)], screen), null)
+  assert.equal(pickPair(Math.random, [ship(500, 300), ship(520, 300)], screen), null, 'too close')
+  assert.equal(pickPair(Math.random, [ship(100, 300), ship(900, 300)], screen), null, 'too far')
+  assert.equal(pickPair(Math.random, [ship(20, 300), ship(220, 300)], screen), null, 'one at the edge')
+  assert.ok(pickPair(Math.random, [ship(300, 300), ship(500, 300)], screen))
+})
+
+test('your own boat gets its share of battles in a crowd', () => {
+  const rand = seeded(3)
+  const crowd = [ship(500, 350, true), ...Array.from({ length: 12 }, (_, i) => ship(300 + (i % 4) * 130, 150 + Math.floor(i / 4) * 130))]
+  let own = 0
+  for (let i = 0; i < 1000; i++) if (pickPair(rand, crowd, screen)!.some((s) => s.self)) own++
+  assert.ok(own > 270 && own < 430, `${own} of 1000`)
+})
+
+test('a place on screen comes back from lon/lat, at any rotation and across the antimeridian', () => {
+  for (const lon of [-81, 179.99])
+    for (const rotation of [0, 0.7, Math.PI, -1.9]) {
+      const c = lonLatToMerc([lon, 24.6])
+      const res = 5
+      const box = { extent: [c[0] - 5000, c[1] - 4000, c[0] + 5000, c[1] + 4000] as [number, number, number, number], resolution: res, pixelRatio: 1 }
+      const center: Pt = [c[0] + 200, c[1] - 150]
+      const [lonOut, lat] = cssToLonLat(box, screenToImage({ ...box, rotation }, screen, [620, 210], center))
+      const back = lonLatToScreen(box, { center, rotation }, screen, [lonOut > 180 ? lonOut - 360 : lonOut, lat])
+      assert.ok(Math.hypot(back[0] - 620, back[1] - 210) < 0.01, `${back}`)
+    }
+})
+
+test('boxes: parsing, and across the antimeridian', () => {
+  assert.deepEqual(parseBox('-81,24,-80,25'), [-81, 24, -80, 25])
+  for (const bad of [undefined, '', '1,2,3', '1,2,3,', '1,2,3,x', '-181,0,1,1', '0,5,1,4', '0,-91,1,1']) assert.equal(parseBox(bad), null, String(bad))
+  assert.ok(boxContains([170, -10, -170, 10], [175, 0]))
+  assert.ok(boxContains([170, -10, -170, 10], [-175, 0]))
+  assert.ok(!boxContains([170, -10, -170, 10], [0, 0]))
+})
+
+// --- The server's ships ---
+
+const NOW = Date.parse('2026-06-01T12:00:00Z')
+const BOX: Box = [-82, 24, -80, 25]
+const SELF = 'urn:mrn:signalk:uuid:me'
+const vessel = (o: { sog?: number; state?: string; type?: number; age?: number; lon?: number; notifications?: unknown } = {}): Record<string, unknown> => ({
+  navigation: {
+    position: { value: { longitude: o.lon ?? -81, latitude: 24.5 }, timestamp: new Date(NOW - (o.age ?? 5_000)).toISOString() },
+    ...('sog' in o && o.sog === undefined ? {} : { speedOverGround: { value: o.sog ?? 4 } }),
+    ...(o.state ? { state: { value: o.state } } : {})
+  },
+  ...(o.type ? { design: { aisShipType: { value: { id: o.type, name: 'x' } } } } : {}),
+  ...(o.notifications ? { notifications: o.notifications } : {})
+})
+const ids = (vessels: Record<string, unknown>): string[] => shipsIn(vessels, `vessels.${SELF}`, BOX, NOW).ships.map((s) => s.id)
+const mmsi = (n: number): string => `urn:mrn:imo:mmsi:${n}`
+
+test('ships under way fight; still, stale and far ones do not', () => {
+  assert.deepEqual(
+    ids({
+      [mmsi(367000001)]: vessel(),
+      [mmsi(367000002)]: vessel({ sog: 0.1 }),
+      [mmsi(367000003)]: vessel({ sog: undefined }),
+      [mmsi(367000004)]: vessel({ age: MAX_AGE_MS + 1 }),
+      [mmsi(367000005)]: vessel({ lon: -70 }),
+      [mmsi(367000006)]: vessel({ state: 'moored' }),
+      [mmsi(367000007)]: {}
+    }),
+    [mmsi(367000001)]
+  )
+})
+
+test('nobody in trouble, or helping someone who is, takes part', () => {
+  assert.deepEqual(
+    ids({
+      [mmsi(970123456)]: vessel(),
+      [mmsi(972123456)]: vessel(),
+      [mmsi(974123456)]: vessel(),
+      [mmsi(111232500)]: vessel(),
+      [mmsi(367000001)]: vessel({ state: 'not under command' }),
+      [mmsi(367000002)]: vessel({ state: 'not-under-command' }),
+      [mmsi(367000003)]: vessel({ state: 'aground' }),
+      [mmsi(367000004)]: vessel({ state: 'ais-sart' }),
+      [mmsi(367000005)]: vessel({ type: 51 }),
+      [mmsi(367000006)]: vessel({ type: 58 })
+    }),
+    []
+  )
+})
+
+test('your own boat takes part at rest, but not aground', () => {
+  const own = (state: string): unknown => shipsIn({ [SELF]: vessel({ sog: 0, state }) }, SELF, BOX, NOW).ships
+  assert.deepEqual(own('anchored'), [{ id: SELF, pos: [-81, 24.5], self: true }])
+  assert.deepEqual(own('aground'), [])
+})
+
+test('an active alarm on your own boat stops all battles', () => {
+  const at = (state: string): unknown => ({ navigation: { anchor: { value: { state, message: 'x' } } } })
+  assert.equal(hasAlarm(at('alarm')), true)
+  assert.equal(hasAlarm(at('emergency')), true)
+  assert.equal(hasAlarm(at('alert')), false)
+  assert.equal(hasAlarm(undefined), false)
+  const vessels = { [SELF]: vessel({ notifications: at('alarm') }), [mmsi(367000001)]: vessel() }
+  assert.deepEqual(shipsIn(vessels, SELF, BOX, NOW), { quiet: true, ships: [] })
+})
+
+test('a crowd is cut to the ships nearest the middle', () => {
+  const crowd = Object.fromEntries(Array.from({ length: MAX_SHIPS + 40 }, (_, i) => [mmsi(367000000 + i), vessel({ lon: -80.001 - i * 0.0099 })]))
+  const { ships } = shipsIn(crowd, SELF, BOX, NOW)
+  assert.equal(ships.length, MAX_SHIPS)
+  assert.ok(ships.every((s) => Math.abs(s.pos[0] + 81) < 0.65))
+})

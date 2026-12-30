@@ -355,6 +355,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
 | GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
+| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north` → `{ quiet, ships: [{ id, pos: [lon, lat], self }] }`; 400 for a bad box |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -376,6 +377,7 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
 | `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
+| `shipBattles` | `false` | let two ships on a shown pirate chart fight now and then while Pirate Mode is on (§12.9); re-read every 10 s like `seaMonster` |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -953,6 +955,48 @@ both are declared hidden; with a fake host, the switch calls `setVisibility`
 only when the host's visibility differs from what is wanted (not at all on a
 load with Pirate Mode off), not again for an unchanged wanted, and again
 after a refusal.
+
+### 12.9 Ship battles (Plotter Extensions)
+
+Every 40–100 s, while Pirate Mode is on and the `shipBattles` setting is on,
+two ships shown on the pirate chart fight: AIS targets, or one of them and
+your own boat. **Off by default**: it is make-believe on real ships.
+
+- **Rules** (`src/shared/battle.ts`). Both ships lie on the shown pirate
+  chart, at least 50 CSS px inside the screen and 100–420 px apart. Your own
+  boat's battles get a 35% share when it has an opponent. The whole battle is
+  planned before the first shot (`planBattle`): the ships fire in turn, each
+  shot hits with a chance of 35%, a miss lands 40–62 px from the target and is
+  answered, a hit sets the target on fire for 11 s and ends it, and after 6
+  misses both give up.
+- **Who takes part** (`src/ships.ts`, on the server, as a host streams only
+  the own boat's data to an extension). AIS targets with a position under 3
+  minutes old, making at least 0.3 m/s; your own boat also at rest. Never:
+  AIS-SART, MOB and EPIRB beacons, search and rescue aircraft and vessels,
+  medical transports, and any ship aground, not under command, anchored or
+  moored. At most 60 ships, nearest the middle of the box.
+- **It stops for real trouble.** While any own-boat notification is in state
+  `alarm` or `emergency` the route answers `quiet` and no battle starts. A
+  running battle reads the ships again every 3 s, to follow them, and ends at
+  once on `quiet`, when either ship is gone, or when the read fails.
+- **One stage.** The host animates one overlay at a time, so battles share the
+  sea monster's (`web/src/stage.ts`; its id stays `sea-monster`, as hosts save
+  the user's choices under it). Monster and battle are **acts**: each has its
+  own setting and timer, its code loads when it is first switched on, and one
+  whose turn comes while the other plays tries again 5 s later. The overlay is
+  shown while either setting is on.
+- **Drawing** (`web/src/battle-art.ts`), all in code, no pictures: a function
+  of the time since the battle began. The host keeps overlays under ships, so
+  flames and smoke rise from behind the symbol and lick out beside it (1.45×
+  for the larger own boat). Drawn turned back by the map's rotation, so smoke
+  rises up the screen in head-up too.
+- **Known limits.** The plugin cannot tell which AIS targets the host hides
+  (filters, zoom), so a hidden ship can fight. Each client has its own battles.
+
+Tests: the setting's default and update; the wait; turns, hits and draws over
+500 battles; pairs on screen and in range; the own boat's share; screen ↔
+lon/lat at any rotation and across the antimeridian; box parsing; who takes
+part, who never does, alarms, and the cap.
 
 ## 13. Non-goals (v1)
 
