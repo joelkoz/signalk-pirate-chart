@@ -184,10 +184,11 @@ test('an act that fails to load is tried again at the next check', async () => {
   await until(() => b.log.includes('start'), 'it plays')
 })
 
-test('a battle ends on an alarm, on a failed read, and when a ship is gone; it asks for its two ships by id', async () => {
+test('a battle ends on an alarm, on a failed read, and when a ship is gone or off the chart; it asks for its two ships by id', async () => {
   const ships = [{ id: 'a', pos: [0.003, 0.003], self: false, moving: true }, { id: 'b', pos: [0.005, 0.003], self: false, moving: true }]
-  // The whole world at zoom 0.
-  let charts = [{ blocks: [[0, 0]], snapZoom: 0, minzoom: 0, maxzoom: 14 }] as never
+  // One block, from longitude 0 eastward.
+  let charts = [{ blocks: [[2048, 2047]], snapZoom: 12, minzoom: 10, maxzoom: 14 }] as never
+  const moved = (lon: number): unknown => ({ quiet: false, ships: [{ ...ships[0], pos: [lon, 0.003] }, ships[1]] })
   const stage: Stage = {
     request: () => REQ,
     viewOf: () => ({ center: [500, 350], rotation: 0 }),
@@ -206,6 +207,7 @@ test('a battle ends on an alarm, on a failed read, and when a ship is gone; it a
     const endings: (() => unknown)[] = [
       () => ({ quiet: true, ships: [] }),
       () => ({ quiet: false, ships: ships.slice(1) }),
+      () => moved(-0.0005),
       () => {
         throw new Error('offline')
       }
@@ -219,13 +221,26 @@ test('a battle ends on an alarm, on a failed read, and when a ship is gone; it a
       await until(() => scene.over(1), `ending ${i}`, 5_000)
       scene.stop!()
     }
+    answer = () => ({ quiet: false, ships })
+    const sailing = (await battleAct.plan(stage))!
+    answer = () => moved(0.0005)
+    const reads = urls.length
+    sailing.start(0)
+    await until(() => urls.length > reads, 'the ships are read again', 5_000)
+    await wait(50)
+    assert.equal(sailing.over(1), false, 'a ship that moved but is still on the chart fights on')
+    const shown = charts
+    charts = [] as never
+    await until(() => sailing.over(1), 'it ends when the chart is hidden', 5_000)
+    sailing.stop!()
+    charts = shown
     assert.ok(urls[urls.length - 1].endsWith(`&ids=${encodeURIComponent('a,b')}`))
     answer = () => ({ quiet: false, ships })
-    const world = charts
+    const block = charts
     // Two blocks with the ships' own block missing between them.
     charts = [{ blocks: [[2047, 2047], [2049, 2047]], snapZoom: 12, minzoom: 10, maxzoom: 14 }] as never
     assert.equal(await battleAct.plan(stage), undefined, 'none in a gap of the chart')
-    charts = [...charts, ...world] as never
+    charts = [...charts, ...block] as never
     assert.ok(await battleAct.plan(stage), 'but on another chart shown there')
     answer = () => ({ quiet: true, ships })
     assert.equal(await battleAct.plan(stage), undefined, 'none starts during an alarm')

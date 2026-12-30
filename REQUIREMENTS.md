@@ -994,7 +994,8 @@ ships, hence the rules below on who takes part and when it stops.
   distress beacon was heard in the view (`vessels` or `sar`). A ship with a
   distress or an alarm of its own stays out whatever its age. A running
   battle reads the ships again every 3 s, to follow them, and ends at once on
-  `quiet`, when either ship is gone, or when the read fails or takes over 5 s.
+  `quiet`, when either ship is gone or no longer where a shown chart is drawn, or
+  when the read fails or takes over 5 s.
 - **One stage.** The host animates one overlay at a time, so battles share the
   sea monster's (`web/src/stage.ts`; its id stays `sea-monster`, as hosts save
   the user's choices under it). Monster and battle are **acts**: each has its
@@ -1016,7 +1017,7 @@ part, who never does, alarms from any source, DSC distress, beacons, and the
 cap. The stage with fake acts and a fake host: one act at a time, a scene cut
 short by its setting, by the host hiding the layer and while still planning, the
 empty frame at the end, a failed load tried again; and a battle that ends on
-`quiet` or a failed read.
+`quiet`, a failed read, or a ship gone or off the chart.
 
 ## 13. Non-goals (v1)
 

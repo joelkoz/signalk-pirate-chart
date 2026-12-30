@@ -50,8 +50,11 @@ export interface Stage {
   viewOf: (req: OverlayRequestEvent) => ViewAt
   /** The screen's size, CSS px. */
   screen: (req: OverlayRequestEvent) => { w: number; h: number }
-  /** The shown pirate charts that are drawn somewhere in the view, topmost first. */
-  shownCharts: (req: OverlayRequestEvent) => Promise<ChartSet[]>
+  /**
+   * The shown pirate charts that are drawn somewhere in the view, topmost
+   * first. `fresh: false` does without a new read of the plugin's chart sets.
+   */
+  shownCharts: (req: OverlayRequestEvent, opts?: { fresh?: boolean }) => Promise<ChartSet[]>
 }
 
 export interface Act {
@@ -174,10 +177,10 @@ function sendFrame(client: ExtensionClient, answering?: OverlayRequestEvent): Pr
 }
 
 /** The shown pirate charts that are drawn somewhere in the view, topmost first. */
-async function shownCharts(req: OverlayRequestEvent): Promise<ChartSet[]> {
+async function shownCharts(req: OverlayRequestEvent, { fresh = true } = {}): Promise<ChartSet[]> {
   if (!context) return []
   // Fresh: a set that finished re-rendering, or was edited to new bounds, keeps its id.
-  const { charts, sets } = await context.pirate({ fresh: true })
+  const { charts, sets } = await context.pirate({ fresh })
   // Only sets the water check answers for: a name is not unique, and a set re-rendering keeps hasChart.
   const ready = sets.filter((s) => s.hasChart && s.state === 'ready')
   return charts

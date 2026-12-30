@@ -6,9 +6,16 @@
 import { BATTLE, battleDelayMs, lonLatToScreen, pickPair, planBattle, type Battle, type Ship } from '../../src/shared/battle'
 import { drawnAt } from '../../src/shared/coverage'
 import { lonLatToCss, type Pt } from '../../src/shared/sea-monster'
+import type { ChartSet } from '../../src/shared/types'
 import { listShips } from './api'
 import { drawBattle } from './battle-art'
 import type { Act, Scene, Stage } from './stage'
+
+/** A test of whether any of these charts is drawn at a lon/lat, in a view at `zoom`. */
+function onCharts(charts: readonly ChartSet[], zoom: number): (p: Pt) => boolean {
+  const drawn = charts.map((cs) => drawnAt(cs, zoom))
+  return (p) => drawn.some((on) => on(p))
+}
 
 function sceneOf(stage: Stage, pair: [Ship, Ship], battle: Battle): Scene {
   const ids = pair.map((s) => s.id)
@@ -26,7 +33,12 @@ function sceneOf(stage: Stage, pair: [Ship, Ship], battle: Battle): Scene {
           const now = ids.map((id) => ships.find((s) => s.id === id)?.pos)
           // An alarm, or a ship gone (out of view, or no longer fit to fight): stop at once.
           if (quiet || !now[0] || !now[1]) ended = true
-          else pos = [now[0], now[1]]
+          else {
+            // Likewise a ship off the charts shown now: it sailed off, or its chart was hidden.
+            const on = onCharts(await stage.shownCharts(req, { fresh: false }), req.zoom)
+            if (on(now[0]) && on(now[1])) pos = [now[0], now[1]]
+            else ended = true
+          }
         }
       } catch (e) {
         // Without the server's word that all is well, no battle.
@@ -62,8 +74,8 @@ async function plan(stage: Stage): Promise<Scene | undefined> {
   const view = stage.viewOf(req)
   const screen = stage.screen(req)
   // Only where a pirate chart is drawn: never on the charts beside it, or in its gaps.
-  const drawn = charts.map((cs) => drawnAt(cs, req.zoom))
-  const placed = ships.filter((s) => drawn.some((on) => on(s.pos))).map((s) => ({ ...s, at: lonLatToScreen(req, view, screen, s.pos) }))
+  const on = onCharts(charts, req.zoom)
+  const placed = ships.filter((s) => on(s.pos)).map((s) => ({ ...s, at: lonLatToScreen(req, view, screen, s.pos) }))
   const pair = pickPair(Math.random, placed, screen)
   if (!pair) return undefined
   const [a, b] = pair
