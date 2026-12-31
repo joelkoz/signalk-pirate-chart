@@ -3,6 +3,28 @@
 Release notes for each version are on the
 [GitHub Releases page](https://github.com/joelkoz/signalk-pirate-chart/releases).
 
+## 0.15.0
+
+Thanks to [marcelrv](https://github.com/marcelrv) and
+[humppafreak](https://github.com/humppafreak) for the new features in this
+release.
+
+- **Ship battles.** Every minute or so while Pirate Mode is on, two ships on
+  your pirate chart fire at each other: AIS targets, or your own boat. A miss
+  gets a shot back; a hit burns and smokes for a while.
+- Battles are **on by default**, so you will see them after this update if you
+  use Pirate Mode. To turn them off, use the **Ship battles** switch on the
+  Configuration page.
+- It's make-believe on real ships. Ships that are aground, not under command,
+  or on a rescue never take part, and battles stop while a Signal K alarm is
+  active and for a while after a distress call or beacon. An alert at the
+  `warn` level does not stop them.
+- Battles and sea monsters share one layer in Freeboard-SK, so hiding it in the
+  layer list hides both.
+- **Clearer symbols.** New art for the dragon, whirlpool, cannon, doubloons and
+  route start. The route start is now a Blue Peter, the flag flown when about
+  to sail, instead of a Jolly Roger.
+
 ## 0.14.2
 
 - **Pirate Mode reloads Freeboard-SK for you.** After a tap that switches the
