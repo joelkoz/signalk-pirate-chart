@@ -4,6 +4,7 @@
   "compilerOptions": {
     "outDir": ".test-build",
     "rootDir": ".",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "paths": { "signalk-plotterext-bus/extension": ["./node_modules/signalk-plotterext-bus/dist/extension.d.ts"] }
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "tools/**/*.ts"],

@@ -355,6 +355,7 @@ Under `/plugins/signalk-pirate-chart`:
 | GET | `/api/symbols/:id.svg` | read | a symbol's art at catalog size, enabled or not (the page's previews) |
 | GET | `/charts/:id/:z/:x/:y` | read | tile |
 | GET | `/api/chartsets/:id/water` | read | open-water check for the sea monster (§12.7): `z`, `r`, `pts=lon,lat;…` → `{ open: boolean[] }` |
+| GET | `/api/ships` | read | the ships that may take part in a battle (§12.9): `box=west,south,east,north`, optional `ids=a,b` → `{ quiet, ships: [{ id, pos: [lon, lat], self, moving }] }`; 400 for a bad box |
 
 "read" = any signed-in user, via `router.access('readonly')`; "admin" = routes
 registered directly on the plugin router, which the server keeps admin-only.
@@ -375,7 +376,8 @@ re-queued (download resumes; render restarts).
 | `symbols.<id>.aliases` | `[]` | extra `namespace:id` aliases the user gave the symbol (e.g. `fsk:real-port`), published with it while it is served (Joel, 2026-12-06) |
 | `symbols.<id>.scale` | `50` | extra size, 0–100: factor `2^((scale − 50) / 50)`, so 0 = ½, 50 = as drawn, 100 = 2× |
 | `pirateCompass` | `true` | show the pirate compass in Plotter Extensions hosts while Pirate Mode is on (§12.6); off keeps its overlay hidden |
-| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); off keeps its overlay hidden; the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
+| `seaMonster` | `true` | let the sea monster overlay surface while Pirate Mode is on (§12.7); its overlay is hidden only while `shipBattles` is off too (§12.9); the runtime re-reads it every 10 s while Pirate Mode is on, so no reload is needed |
+| `shipBattles` | `true` | let two ships on a shown pirate chart fight now and then while Pirate Mode is on (§12.9); re-read every 10 s like `seaMonster` |
 | `renderWorkers` | `0` (auto) | worker threads for rendering |
 
 Every setting lives on the web app's **Configuration** page (Joel, 2026-12-04:
@@ -780,16 +782,18 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
 
 - **When, and what it costs.** Every 30–90 s (uniform), while Pirate Mode is
   on and the `seaMonster` setting (§10, a switch on the Configuration page)
-  is on, and the host shows the overlay (visible, not suspended); otherwise
-  its layer is hidden and costs nothing (§12.8). Its `preferredLiveInterval`
-  (66 ms) makes it the host's one animated overlay (Freeboard-SK animates one
+  is on, and the host shows the overlay (visible, not suspended). With the
+  `shipBattles` setting off too, or Pirate Mode off, the layer is hidden and
+  costs nothing (§12.8). Its `preferredLiveInterval`
+  (66 ms) makes it, with the ship battles that share it (§12.9), the host's one
+  animated overlay (Freeboard-SK animates one
   at a time, `MAX_ANIMATED_OVERLAYS`) whenever it is shown: all of a Pirate
-  Mode session with the setting on, not only while it surfaces, since
+  Mode session with either setting on, not only while it surfaces, since
   hiding it between surfacings would save the host's config each time. It
   also takes an active-overlay slot beside the compass's (two of the four).
   That is by choice: Pirate Mode is a view for guests, where wind particles
   or currents animating under a sea serpent are not needed. Hidden (Pirate
-  Mode or the setting off) it gives both slots back.
+  Mode or both settings off) it gives both slots back.
   Turning off stops a surfacing and sends one empty live frame. The
   monster's code loads the first time it is wanted, its surfacing timer runs
   only while it is wanted, and a look's pictures load the first time that
@@ -798,7 +802,7 @@ live in `src/shared/sea-monster.ts`, the drawing in `web/src/monster-art.ts`.
   as it surfaces and as it sinks, centred under the visible body of the
   pose showing (`bodyX` in the catalog, e.g. under a diving tail) and moving
   with it.
-- **Where.** Only over the topmost **shown** pirate chart that overlaps the
+- **Where.** Only over the topmost **shown** pirate chart drawn in the
   view, so it follows Pirate Mode and the host's chart list without its own
   switch. The path is a quadratic Bézier, 160–260 CSS px long, bent sideways,
   its ends kept 70 px inside the **screen**. The host's image is padded
@@ -942,7 +946,8 @@ one hidden page (about 16 KB of script) however many of them are on. Rule:
 - **While on.** A shown overlay holds a host slot for as long as it is
   shown: each takes one of the host's four active-overlay slots, and the
   sea monster is also the host's one animated overlay, for all of a Pirate
-  Mode session with its setting on (§12.7), not only while it surfaces.
+  Mode session with its setting, or the ship battles' (§12.9), on (§12.7),
+  not only while something plays.
 - **What remains.** The hidden page itself loads in every client of a host
   that runs background iframes; the manifest cannot make that conditional.
   With Pirate Mode off that page makes one host-local call a minute; with
@@ -953,6 +958,66 @@ both are declared hidden; with a fake host, the switch calls `setVisibility`
 only when the host's visibility differs from what is wanted (not at all on a
 load with Pirate Mode off), not again for an unchanged wanted, and again
 after a refusal.
+
+### 12.9 Ship battles (Plotter Extensions)
+
+Every 40–100 s, while Pirate Mode is on and the `shipBattles` setting is on,
+two ships shown on the pirate chart fight: AIS targets, or one of them and
+your own boat. On by default, like the sea monster. It is make-believe on real
+ships, hence the rules below on who takes part and when it stops.
+
+- **Rules** (`src/shared/battle.ts`). Both ships lie where a shown
+  pirate chart is drawn (its blocks, not the box around them:
+  `src/shared/coverage.ts`), at least 50 CSS px inside the screen and 75–600 px
+  apart. Your own boat's battles get a 35% share when it has an opponent, and in 80% both ships
+  are under way (0.3 m/s or more; your own boat always counts) when two such
+  are in range (this goes first), or it would all happen among the boats in a
+  harbour. The whole battle is planned before the first shot (`planBattle`):
+  the ships fire in turn, each shot hits with a chance of 35%, a miss lands
+  40–62 px beside or beyond the target and is answered, a hit sets the target
+  on fire for 11 s and ends it, and after 6 misses both give up.
+- **Who takes part** (`src/ships.ts`, on the server, as a host streams only
+  the own boat's data to an extension). AIS targets with a position under 6
+  minutes old (Freeboard-SK's stale age; 9 for a ship already fighting, so a
+  late report does not end a battle), whatever their speed: many lie still
+  without saying so, and Freeboard-SK draws them as ships. Your own boat also
+  at anchor or moored. Never:
+  AIS-SART, MOB and EPIRB beacons, search and rescue aircraft and vessels,
+  medical transports, and any ship aground, not under command, anchored or
+  moored. At most 60 ships, nearest the middle of the box, but always the own
+  boat and (`ids`) the two of a battle that is on.
+- **It stops for real trouble.** The route answers `quiet`, and no battle
+  starts, while any own-boat notification is in state `alarm` or `emergency`
+  (another source's than the current one counts for an hour); for an hour after a distress call from any vessel (the
+  parsers put a DSC one on the caller, under the nature of its distress, with a
+  message but no state, and never clear it); and for 10 minutes after a
+  distress beacon was heard in the view (`vessels` or `sar`). A ship with a
+  distress or an alarm of its own stays out whatever its age. A running
+  battle reads the ships again every 3 s, to follow them, and ends at once on
+  `quiet`, when either ship is gone or no longer where a shown chart is drawn, or
+  when the read fails or takes over 5 s.
+- **One stage.** The host animates one overlay at a time, so battles share the
+  sea monster's (`web/src/stage.ts`; its id stays `sea-monster`, as hosts save
+  the user's choices under it). Monster and battle are **acts**: each has its
+  own setting and timer, its code loads when it is first switched on, and one
+  whose turn comes while the other plays tries again 5 s later. The overlay is
+  shown while either setting is on.
+- **Drawing** (`web/src/battle-art.ts`), all in code, no pictures: a function
+  of the time since the battle began. The host keeps overlays under ships, so
+  flames and smoke rise from behind the symbol and lick out beside it (1.45×
+  for the larger own boat). Drawn turned back by the map's rotation, so smoke
+  rises up the screen in head-up too.
+- **Known limits.** The plugin cannot tell which AIS targets the host hides
+  (filters, zoom), so a hidden ship can fight. Each client has its own battles.
+
+Tests: the setting's default and update; the wait; turns, hits and draws over
+500 battles; pairs on screen and in range; the own boat's share; screen ↔
+lon/lat at any rotation and across the antimeridian; box parsing; who takes
+part, who never does, alarms from any source, DSC distress, beacons, and the
+cap. The stage with fake acts and a fake host: one act at a time, a scene cut
+short by its setting, by the host hiding the layer and while still planning, the
+empty frame at the end, a failed load tried again; and a battle that ends on
+`quiet`, a failed read, or a ship gone or off the chart.
 
 ## 13. Non-goals (v1)
 

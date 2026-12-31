@@ -7,6 +7,8 @@ import { MBTiles } from './mbtiles'
 import { workerCount } from './render/pool'
 import { isValidBlock, isValidZoomRange, MAX_SOURCE_TILES, planFromBlocks, snapZoomFor, type ChartPlan } from './shared/grid'
 import { chartResourceName } from './shared/pirate-mode'
+import { parseBox } from './shared/battle'
+import { shipsIn } from './ships'
 import { plotterManifest } from './plotterext'
 import { mergeSettings, servedSymbols, settingsFrom, type PluginSettings } from './shared/settings'
 import { ATTRIBUTION, type ChartSet, type CreateChartSetRequest } from './shared/types'
@@ -326,6 +328,18 @@ module.exports = (app: ServerAPI): Plugin => {
           return probe
         })
         res.status(answer.status).json(answer.body)
+      })
+
+      // The ships that may take part in a battle inside `box` (west,south,east,north).
+      read.get('/api/ships', (req: Request, res: Response) => {
+        if (notRunning(res)) return
+        const box = parseBox(req.query.box)
+        if (!box) return void res.status(400).json({ error: 'box must be west,south,east,north' })
+        // Switched off, no client has any business with it.
+        if (!settings.shipBattles) return void res.json({ quiet: true, ships: [] })
+        // ids: the two ships of a battle that is on, kept whatever the crowd.
+        const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').slice(0, 2) : []
+        res.json(shipsIn(app.getPath('vessels'), app.selfId, box, Date.now(), app.getPath('sar'), ids))
       })
 
       router.post('/api/chartsets', (req: Request, res: Response) => {

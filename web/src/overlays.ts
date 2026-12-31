@@ -1,10 +1,11 @@
 // The one background runtime behind the plugin's map overlays (Plotter
-// Extensions): the pirate compass and the sea monster. One hidden page, one
+// Extensions): the pirate compass, and the stage the sea monster and the ship
+// battles share. One hidden page, one
 // connection and one check of Pirate Mode serve both, so a client pays for one
 // runtime however many overlays are on.
 //
 // Each overlay is declared hidden and shown only while it is wanted: Pirate
-// Mode is on and its setting is on. An overlay's drawing code and pictures
+// Mode is on and its setting (one of its settings) is on. An overlay's drawing code and pictures
 // load the first time it is wanted; switched off, it costs nothing more than
 // this page.
 //
@@ -17,6 +18,7 @@ import { connectExtension, type MapViewEvent, type OverlayRequestEvent, type Ove
 import type { PluginSettings } from '../../src/shared/settings'
 import { getSettings } from './api'
 import { overlaySwitch, pirateChartReader, type RuntimeFactory } from './overlay-switch'
+import type { ActDef } from './stage'
 
 /** How often to check again while Pirate Mode is on, and while it is off, ms. */
 export const RECHECK_MS = { on: 10_000, off: 60_000 } as const
@@ -24,14 +26,20 @@ export const RECHECK_MS = { on: 10_000, off: 60_000 } as const
 interface Feature {
   overlayId: string
   label: string
-  /** The setting that switches it off for every client. */
-  setting: keyof Pick<PluginSettings, 'pirateCompass' | 'seaMonster'>
+  /** Whether the settings want it, for every client. */
+  wanted: (s: PluginSettings) => boolean
   load: () => Promise<RuntimeFactory>
 }
 
+const ACTS: ActDef[] = [
+  { label: 'sea-monster', setting: 'seaMonster', load: async () => (await import('./sea-monster')).monsterAct },
+  { label: 'battle', setting: 'shipBattles', load: async () => (await import('./battle')).battleAct }
+]
+
 const FEATURES: Feature[] = [
-  { overlayId: 'pirate-compass', label: 'compass', setting: 'pirateCompass', load: async () => (await import('./compass')).createCompass },
-  { overlayId: 'sea-monster', label: 'sea-monster', setting: 'seaMonster', load: async () => (await import('./sea-monster')).createMonster }
+  { overlayId: 'pirate-compass', label: 'compass', wanted: (s) => s.pirateCompass, load: async () => (await import('./compass')).createCompass },
+  // The sea monster and the ship battles share one overlay: the host animates only one.
+  { overlayId: 'sea-monster', label: 'pirate stage', wanted: (s) => s.seaMonster || s.shipBattles, load: async () => (await import('./stage')).stageOf(ACTS) }
 ]
 
 async function main(): Promise<void> {
@@ -85,7 +93,10 @@ async function main(): Promise<void> {
         pirateOn = on
         // The settings are read only while Pirate Mode is on, once for both.
         const settings = on ? await getSettings() : undefined
-        for (const { f, sw } of switches) await sw.set(settings?.[f.setting] === true)
+        for (const { f, sw } of switches) {
+          await sw.set(settings !== undefined && f.wanted(settings))
+          if (settings) sw.runtime?.onSettings?.(settings)
+        }
       } while (dirty)
     } catch (e) {
       console.warn('pirate overlays: could not check Pirate Mode', e)

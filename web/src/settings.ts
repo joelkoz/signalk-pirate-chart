@@ -11,7 +11,7 @@ import {
   SCALE_MIN,
   scaleFactor,
   PIRATE_COMPASS_TEXT,
-  SEA_MONSTER_TEXT,
+  SEA_MONSTER_TEXT, SHIP_BATTLES_TEXT,
   USE_FANTASY_SYMBOLS_TEXT,
   type PluginSettings,
   type SymbolGroupInfo,
@@ -106,6 +106,15 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
         </label>
       </fieldset>
       <fieldset class="group">
+        <legend>Ship battles</legend>
+        <label class="setting">
+          <span class="switch" title="${esc(SHIP_BATTLES_TEXT.title)}">
+            <input type="checkbox" id="set-shipBattles" aria-label="${esc(SHIP_BATTLES_TEXT.title)}" /><span></span>
+          </span>
+          <span><strong>${esc(SHIP_BATTLES_TEXT.title)}</strong><br /><span class="hint">${esc(SHIP_BATTLES_TEXT.description)}</span></span>
+        </label>
+      </fieldset>
+      <fieldset class="group">
         <legend>Pirate compass</legend>
         <label class="setting">
           <span class="switch" title="${esc(PIRATE_COMPASS_TEXT.title)}">
@@ -135,6 +144,7 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
   const workers = q<HTMLInputElement>('#set-renderWorkers')
   const useAll = q<HTMLInputElement>('#set-useFantasySymbols')
   const monster = q<HTMLInputElement>('#set-seaMonster')
+  const battles = q<HTMLInputElement>('#set-shipBattles')
   const compass = q<HTMLInputElement>('#set-pirateCompass')
   const showUseAll = (): void => {
     useAll.checked = draft.useFantasySymbols
@@ -200,6 +210,7 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
   for (const id of info.keys()) showSymbol(id)
   workers.value = String(draft.renderWorkers)
   monster.checked = draft.seaMonster
+  battles.checked = draft.shipBattles
   compass.checked = draft.pirateCompass
   showUseAll()
   showCounts()
@@ -210,6 +221,7 @@ export async function openSettings(root: HTMLElement, done: () => void): Promise
     else if (t.dataset.scale) draft.symbols[t.dataset.scale].scale = Number(t.value)
     else if (t === workers) draft.renderWorkers = Number(workers.value)
     else if (t === monster) draft.seaMonster = monster.checked
+    else if (t === battles) draft.shipBattles = battles.checked
     else if (t === compass) draft.pirateCompass = compass.checked
     else if (t === useAll) {
       draft.useFantasySymbols = useAll.checked
